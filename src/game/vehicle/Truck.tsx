@@ -119,6 +119,12 @@ const FORK_FRICTION = 0.2
 /** Vertical part of the fork arms: what a pallet pushed to the heel leans on. */
 const SHANK = { height: 0.46, depth: 0.04 }
 const SHANK_OFFSETS = [1, -1].map((side) => new Vector3(side * FORKS.halfSpread, SHANK.height / 2, -SHANK.depth / 2))
+/**
+ * Half width over which the backrest pushes loads, m. The real one is as wide as the gap between two stored
+ * pallets: going in a few centimetres too far would shove both neighbours off the rack.
+ */
+const BACKREST_REACH = 0.4
+
 /** What the loads did to the forks during the last physics step. */
 interface ForkContacts {
   /** N·s */
@@ -495,7 +501,7 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
             collisionGroups={GROUPS.forkSurface}
           />
         ))}
-        <CuboidCollider args={[0.5, 0.6, 0.015]} position={BACKREST_OFFSET} friction={FORK_FRICTION} collisionGroups={GROUPS.forkSurface} />
+        <CuboidCollider args={[BACKREST_REACH, 0.6, 0.015]} position={BACKREST_OFFSET} friction={FORK_FRICTION} collisionGroups={GROUPS.forkSurface} />
       </RigidBody>
     </>
   )

@@ -18,16 +18,14 @@ export const msToKmh = (ms: number) => ms * 3.6
 
 /** Translates "max speed + acceleration" into ecctrl's engine settings (direct drive, ratio 1). */
 export function buildCarConfig(maxSpeedKmh: number, acceleration: number): Partial<CarConfigType> {
-  const wheelRpm = ((kmhToMs(maxSpeedKmh) / TRUCK.wheel.radius) * 60) / (2 * Math.PI)
-  const torque = ECCTRL_MASS_FACTOR * TRUCK.mass * acceleration * TRUCK.wheel.radius
+  const wheelRpm = ((kmhToMs(maxSpeedKmh) / TRUCK.frontWheel.radius) * 60) / (2 * Math.PI)
+  const torque = ECCTRL_MASS_FACTOR * TRUCK.mass * acceleration * TRUCK.frontWheel.radius
   return {
     engineMaxRPM: wheelRpm,
     engineHorsepower: (torque * wheelRpm) / ECCTRL_HP_TO_TORQUE,
     gearRatios: [1],
     finalDriveRatio: 1,
     reverseRPMScale: 1,
-    steerRate: TRUCK.steerRate,
-    maxSteerAngle: TRUCK.maxSteerAngle,
     // Full torque up to 85% of max speed, then fades to zero at max speed.
     engineTorqueCurveData: {
       points: [
@@ -36,14 +34,6 @@ export function buildCarConfig(maxSpeedKmh: number, acceleration: number): Parti
         { x: 1, y: 0, r_in: 0 },
       ],
       samples: 100,
-    },
-    // Speed-dependent steering is handled by steerDemand(), which also covers reverse.
-    steerAngleCurveData: {
-      points: [
-        { x: 0, y: 1, r_out: 0 },
-        { x: 1, y: 1, r_in: 0 },
-      ],
-      samples: 2,
     },
   }
 }
@@ -55,12 +45,11 @@ export function steerLimit(speed: number): number {
 }
 
 /**
- * Keys + signed speed (m/s, positive forward) -> vehicle command.
+ * Keys + signed speed (m/s, positive forward) -> traction command.
  * Asking for the opposite direction brakes first, then drives off once stopped.
  */
 export function resolveDriveCommand(input: DriveInput, speed: number): VehicleInput {
   const throttle = Number(input.forward) - Number(input.backward)
-  const steer = Number(input.right) - Number(input.left)
   const opposing = throttle * speed < 0 && Math.abs(speed) > STOP_SPEED
   const holding = throttle === 0 && Math.abs(speed) < STOP_SPEED
   const brake = input.brake || opposing || holding
@@ -68,20 +57,36 @@ export function resolveDriveCommand(input: DriveInput, speed: number): VehicleIn
     forward: !brake && throttle > 0,
     backward: !brake && throttle < 0,
     brake,
-    joystickL: { x: steer * steerLimit(speed), y: 0 },
   }
 }
 
-/** Per-wheel settings derived from the truck's mass and geometry. */
-export function buildWheelTuning() {
+/** Moves the steering angle (rad, positive = turn left) towards what the keys ask for. */
+export function stepSteering(angle: number, input: DriveInput, speed: number, dt: number): number {
+  const target = (Number(input.left) - Number(input.right)) * steerLimit(speed) * TRUCK.maxSteerAngle
+  const maxChange = TRUCK.steerRate * dt
+  return angle + Math.min(maxChange, Math.max(-maxChange, target - angle))
+}
+
+/**
+ * Rotation of one rear wheel so that both roll around the same centre, on the front axle line.
+ * `x` is the wheel's lateral position (positive left).
+ */
+export function rearWheelAngle(steerAngle: number, x: number): number {
+  if (Math.abs(steerAngle) < 1e-4) return 0
+  const turnRadius = TRUCK.wheelbase / Math.tan(steerAngle)
+  return -Math.atan(TRUCK.wheelbase / (turnRadius - x))
+}
+
+/** Suspension and brake settings of a wheel carrying a quarter of the empty truck. */
+export function buildWheelTuning(radius: number) {
   const massPerWheel = TRUCK.mass / 4
   const { restCompression, dampingRatio, travel } = TRUCK.suspension
   const springK = (massPerWheel * GRAVITY) / restCompression
   return {
     springK,
     dampingC: 2 * dampingRatio * Math.sqrt(springK * massPerWheel),
-    maxBrakeTorque: ECCTRL_MASS_FACTOR * massPerWheel * TRUCK.brakeDeceleration * TRUCK.wheel.radius,
+    maxBrakeTorque: ECCTRL_MASS_FACTOR * massPerWheel * TRUCK.brakeDeceleration * radius,
     /** Height of the suspension mount so that the body origin rests on the ground. */
-    mountY: TRUCK.wheel.radius + travel - restCompression,
+    mountY: radius + travel - restCompression,
   }
 }

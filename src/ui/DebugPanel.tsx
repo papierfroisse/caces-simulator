@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Leva, useControls } from 'leva'
 import { DEFAULT_SETTINGS, useGameStore } from '../store/useGameStore'
 
@@ -6,7 +5,6 @@ import { DEFAULT_SETTINGS, useGameStore } from '../store/useGameStore'
 export function DebugPanel() {
   const open = useGameStore((s) => s.debugPanelOpen)
   const update = useGameStore((s) => s.updateSettings)
-  const toggle = useGameStore((s) => s.toggleDebugPanel)
 
   useControls('Chariot', {
     maxSpeedKmh: {
@@ -38,16 +36,6 @@ export function DebugPanel() {
       onChange: (showFps: boolean) => update({ showFps }),
     },
   })
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'F2' || e.repeat) return
-      e.preventDefault()
-      toggle()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [toggle])
 
   return <Leva hidden={!open} titleBar={{ title: 'Réglages (F2)' }} theme={{ sizes: { rootWidth: '320px', controlWidth: '150px' } }} />
 }

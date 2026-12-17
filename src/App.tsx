@@ -5,19 +5,24 @@ import { GameScene } from './game/engine/GameScene'
 import { useGameStore } from './store/useGameStore'
 import { DebugPanel } from './ui/DebugPanel'
 import { Hud } from './ui/Hud'
+import { Inspection, InspectionReport, Menu } from './ui/StartOfShift'
 
 export default function App() {
   const showFps = useGameStore((s) => s.settings.showFps)
+  const phase = useGameStore((s) => s.phase)
   return (
     <>
-      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 55, near: 0.1, far: 150, position: [0, 2.5, -5.2] }}>
-        <color attach="background" args={['#dfe5ea']} />
+      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 48, near: 0.05, far: 150, position: [3, 2, -4] }}>
+        <color attach="background" args={['#cfd6dc']} />
         <Suspense fallback={null}>
           <GameScene />
         </Suspense>
         {showFps && <Stats />}
       </Canvas>
-      <Hud />
+      {phase === 'menu' && <Menu />}
+      {phase === 'inspection' && <Inspection />}
+      {phase === 'report' && <InspectionReport />}
+      {phase === 'driving' && <Hud />}
       <DebugPanel />
     </>
   )

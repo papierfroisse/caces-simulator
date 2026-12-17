@@ -1,6 +1,15 @@
 import { useEffect } from 'react'
 
-export type Action = 'forward' | 'backward' | 'left' | 'right' | 'brake'
+export type Action =
+  | 'forward'
+  | 'backward'
+  | 'left'
+  | 'right'
+  | 'brake'
+  | 'raise'
+  | 'lower'
+  | 'tiltBack'
+  | 'tiltForward'
 export type DriveInput = Readonly<Record<Action, boolean>>
 
 /**
@@ -17,18 +26,28 @@ const KEY_MAP: Readonly<Record<string, Action>> = {
   KeyD: 'right',
   ArrowRight: 'right',
   Space: 'brake',
+  KeyR: 'raise',
+  KeyF: 'lower',
+  KeyT: 'tiltBack',
+  KeyG: 'tiltForward',
+}
+
+export const IDLE_INPUT: DriveInput = {
+  forward: false,
+  backward: false,
+  left: false,
+  right: false,
+  brake: false,
+  raise: false,
+  lower: false,
+  tiltBack: false,
+  tiltForward: false,
 }
 
 const pressedCodes = new Set<string>()
 
 export function readDriveInput(): DriveInput {
-  const input: Record<Action, boolean> = {
-    forward: false,
-    backward: false,
-    left: false,
-    right: false,
-    brake: false,
-  }
+  const input: Record<Action, boolean> = { ...IDLE_INPUT }
   for (const code of pressedCodes) input[KEY_MAP[code]] = true
   return input
 }
@@ -40,7 +59,7 @@ const isTextField = (target: EventTarget | null) =>
 export function useKeyboardInput() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.code in KEY_MAP) || isTextField(e.target)) return
+      if (!(e.code in KEY_MAP) || e.ctrlKey || e.metaKey || isTextField(e.target)) return
       e.preventDefault()
       pressedCodes.add(e.code)
     }

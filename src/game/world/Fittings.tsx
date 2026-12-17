@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { box, cylinder, merge } from '../engine/geometry'
 import { signTexture } from '../engine/textures'
 import { AISLES, aisleX, DOCKS, HALL, HALL_HEIGHT, SCHOOL, ZONES } from './layout'
@@ -69,6 +69,13 @@ function Sign({ title, subtitle, color, position: [x, y, z] }: SignConfig) {
       ]),
     [cord],
   )
+  useEffect(
+    () => () => {
+      texture.dispose()
+      frame.dispose()
+    },
+    [texture, frame],
+  )
   return (
     <group position={[x, y, z]}>
       <mesh geometry={frame}>
@@ -84,12 +91,61 @@ function Sign({ title, subtitle, color, position: [x, y, z] }: SignConfig) {
   )
 }
 
-/** What the hall carries besides racks: roof, lights, lane markings and signs. Purely visual. */
+/** Tall vertical night-time windows mounted along the east (+X) and west (-X) end walls. */
+const WINDOW_Z = [-30, -20, -10, 0, 10, 20, 30] as const
+const WINDOW = { width: 2.4, height: 6.2, centerY: 5.5, frame: 0.08, mullion: 0.045 } as const
+
+/** What the hall carries besides racks: roof, lights, end-wall windows, lane markings and signs. Purely visual. */
 export function Fittings() {
-  const { lamps, housings, steel, lines } = useMemo(() => {
+  const { lamps, housings, steel, lines, windowGlass, windowMullions, yardLights } = useMemo(() => {
     const along = (pitch: number) =>
       Array.from({ length: Math.floor(HALL.length / pitch) }, (_, i) => (i + 0.5) * pitch - HALL.length / 2)
     const spots = LIGHT_ROWS.flatMap((x) => along(LIGHT_PITCH).map((z) => [x, z] as const))
+
+    const wallInnerX = HALL.width / 2 - 0.2
+    const glassParts = []
+    const mullionParts = []
+    const yardLightParts = []
+
+    for (const side of [-1, 1] as const) {
+      const gx = side * (wallInnerX - 0.02)
+      const mx = side * (wallInnerX - 0.05)
+      const lx = side * (wallInnerX - 0.036)
+
+      for (let i = 0; i < WINDOW_Z.length; i++) {
+        const z = WINDOW_Z[i]
+        const { width, height, centerY, frame, mullion } = WINDOW
+        const bottom = centerY - height / 2
+        const top = centerY + height / 2
+
+        // Dark midnight glass pane
+        glassParts.push(box([0.02, height, width], [gx, centerY, z]))
+
+        // Outer light-steel frame (top, bottom, left, right)
+        mullionParts.push(
+          box([0.06, frame, width + frame * 2], [mx, top + frame / 2, z]),
+          box([0.06, frame, width + frame * 2], [mx, bottom - frame / 2, z]),
+          box([0.06, height, frame], [mx, centerY, z - width / 2 - frame / 2]),
+          box([0.06, height, frame], [mx, centerY, z + width / 2 + frame / 2]),
+        )
+
+        // Vertical center mullion + 3 horizontal transoms (2x4 industrial glazing)
+        mullionParts.push(box([0.05, height, mullion], [mx, centerY, z]))
+        for (const frac of [0.25, 0.5, 0.75]) {
+          mullionParts.push(box([0.05, mullion, width], [mx, bottom + height * frac, z]))
+        }
+
+        // Faint distant exterior yard lights visible through the lower/mid panes
+        const seed = i + (side > 0 ? 7 : 0)
+        const lightY1 = bottom + 0.9 + (seed % 3) * 0.45
+        const lightZ1 = z + (seed % 2 === 0 ? -0.55 : 0.48)
+        yardLightParts.push(box([0.012, 0.09, 0.14], [lx, lightY1, lightZ1]))
+        if (seed % 2 === 0) {
+          yardLightParts.push(box([0.012, 0.06, 0.09], [lx, bottom + 2.3 + (seed % 2) * 0.3, z - 0.35]))
+        }
+      }
+    }
+
     return {
       lamps: merge(spots.map(([x, z]) => box([0.36, 0.02, 1.3], [x, HALL_HEIGHT - 0.92, z]))),
       housings: merge(spots.map(([x, z]) => box([0.44, 0.1, 1.4], [x, HALL_HEIGHT - 0.85, z]))),
@@ -103,22 +159,34 @@ export function Fittings() {
         ]),
       ),
       lines: merge(LINES.map(({ x, z, width, length }) => box([width, 0.002, length], [x, 0.002, z]))),
+      windowGlass: merge(glassParts),
+      windowMullions: merge(mullionParts),
+      yardLights: merge(yardLightParts),
     }
   }, [])
   return (
     <>
       <mesh rotation-x={Math.PI / 2} position-y={HALL_HEIGHT}>
         <planeGeometry args={[HALL.width, HALL.length]} />
-        <meshStandardMaterial color="#aab1b6" roughness={0.95} />
+        <meshStandardMaterial color="#3a4148" roughness={0.95} />
       </mesh>
       <mesh geometry={steel}>
-        <meshStandardMaterial color="#7b848b" roughness={0.6} metalness={0.4} />
+        <meshStandardMaterial color="#4b535b" roughness={0.48} metalness={0.55} />
       </mesh>
       <mesh geometry={housings}>
-        <meshStandardMaterial color="#50575c" roughness={0.6} />
+        <meshStandardMaterial color="#3c434a" roughness={0.55} metalness={0.35} />
       </mesh>
       <mesh geometry={lamps}>
-        <meshBasicMaterial color="#f4f9ff" toneMapped={false} />
+        <meshBasicMaterial color="#f5fbff" toneMapped={false} />
+      </mesh>
+      <mesh geometry={windowGlass}>
+        <meshStandardMaterial color="#0b121c" roughness={0.08} metalness={0.85} />
+      </mesh>
+      <mesh geometry={windowMullions}>
+        <meshStandardMaterial color="#707982" roughness={0.42} metalness={0.55} />
+      </mesh>
+      <mesh geometry={yardLights}>
+        <meshBasicMaterial color="#c9b48a" />
       </mesh>
       <mesh geometry={lines} receiveShadow>
         <meshStandardMaterial color="#e0b020" roughness={0.7} />

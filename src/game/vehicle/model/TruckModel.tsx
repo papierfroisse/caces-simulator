@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { CatmullRomCurve3, DoubleSide, Vector3, type BufferGeometry, type Group, type Mesh, type MeshStandardMaterial } from 'three'
+import { AdditiveBlending, CatmullRomCurve3, DoubleSide, Vector3, type BufferGeometry, type Group, type Mesh, type MeshStandardMaterial } from 'three'
 import { useGameStore } from '../../../store/useGameStore'
 import { box, cylinder, merge, roundedBox } from '../../engine/geometry'
 import { readDriveInput } from '../../input/keyboard'
@@ -111,6 +111,7 @@ export function TruckModel({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   const tiltLever = useRef<Group>(null)
   const frontRuns = useRef<(Mesh | null)[]>([])
   const rearRuns = useRef<(Mesh | null)[]>([])
+  const safetyLights = useRef<Group>(null)
 
   const display = useMemo(() => createDashboardDisplay(), [])
   // Front and rear chain runs have different lengths, hence their own texture repeat.
@@ -160,6 +161,7 @@ export function TruckModel({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     const { phase, keyOn } = useGameStore.getState()
     const flashing = phase === 'driving' && keyOn
     materials.beacon.emissiveIntensity = flashing && clock.elapsedTime % 1 < 0.15 ? 6 : 0.3
+    if (safetyLights.current) safetyLights.current.visible = flashing
   })
 
   const has = (id: (typeof defects)[number]) => defects.includes(id)
@@ -198,6 +200,26 @@ export function TruckModel({ rigRef }: { rigRef: RefObject<TruckRig> }) {
       </group>
       <group ref={tiltLever} position={[-0.345, 1.2, 0.12]}>
         <mesh geometry={miniLever} material={materials.steel} />
+      </group>
+
+      {/* Projected floor safety zone (red side/rear lines + rear BlueSpot) */}
+      <group ref={safetyLights} visible={false} position-y={0.008}>
+        {([1, -1] as const).map((side) => (
+          <mesh key={side} position={[side * 1.15, 0, -0.15]} rotation-x={-Math.PI / 2}>
+            <planeGeometry args={[0.065, 2.6]} />
+            <meshBasicMaterial color="#ff2020" transparent opacity={0.7} blending={AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0, -1.65]} rotation-x={-Math.PI / 2}>
+          <planeGeometry args={[2.36, 0.065]} />
+          <meshBasicMaterial color="#ff2020" transparent opacity={0.7} blending={AdditiveBlending} depthWrite={false} toneMapped={false} />
+        </mesh>
+        <mesh position={[0, 0, -3.5]} rotation-x={-Math.PI / 2}>
+          <circleGeometry args={[0.34, 24]} />
+          <meshBasicMaterial color="#1f88ff" transparent opacity={0.6} blending={AdditiveBlending} depthWrite={false} toneMapped={false} />
+        </mesh>
+        {/* Real red floor/rack spill light matching real warehouse safety lasers */}
+        <pointLight position={[0, 0.35, -0.4]} color="#ff1a10" intensity={12} distance={6.5} decay={2} />
       </group>
 
       {/* Mast: pivots at its foot, so children are placed in truck coordinates minus the pivot */}

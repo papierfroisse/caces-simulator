@@ -41,6 +41,12 @@ export const RACKS: readonly RackConfig[] = [
   }),
 ]
 
+/** Central cross-aisle tunnel bay index (levels 0 & 1 open so trucks drive straight across all 20 aisles). */
+export const TUNNEL_BAY = 7
+
+/** True when a given rack bay/level is part of the open cross-aisle tunnel. */
+export const isTunnelOpening = (rack: RackConfig, bay: number, level: number) =>
+  rack.id !== 'E' && bay === TUNNEL_BAY && level <= 1
 export const BAY_PITCH = RACK.bayWidth + RACK.uprightWidth
 const PLACE_PITCH = RACK.bayWidth / RACK.placesPerBay
 

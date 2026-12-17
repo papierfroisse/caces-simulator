@@ -1,6 +1,6 @@
 import { seededRandom } from '../engine/random'
 import { DOCKS, SCHOOL } from './layout'
-import { RACK, RACKS, slotPose } from './rackSpec'
+import { isTunnelOpening, RACK, RACKS, slotPose } from './rackSpec'
 
 type V3 = readonly [number, number, number]
 
@@ -93,6 +93,7 @@ function stock(): PalletConfig[] {
       const place = i % RACK.placesPerBay
       const level = Math.floor(i / RACK.placesPerBay) % RACK.levels.length
       const bay = Math.floor(i / (RACK.placesPerBay * RACK.levels.length))
+      if (isTunnelOpening(rack, bay, level)) return null
       const [taken, tall, weight] = [random(), random(), random()]
       if (taken > FILLING[level]) return null
       const layers = tall < 0.35 ? 3 : 4

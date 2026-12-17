@@ -111,7 +111,12 @@ class RackDrawing {
     this.dented.castShadow = true
     group.add(this.dented, ...this.rows.flatMap(({ posts, braces, beams }) => [posts, braces, beams]))
     for (const frame of system.frames) this.drawFrame(frame)
-    for (const beam of system.beams) this.drawBeam(beam)
+    for (const row of this.rows) row.beams.count = 0
+    for (const beam of system.beams) {
+      this.drawBeam(beam)
+      const row = this.row(beam)
+      row.beams.count = Math.max(row.beams.count, beam.slot + 1)
+    }
     for (const { posts, braces, beams } of this.rows) for (const mesh of [posts, braces, beams]) mesh.computeBoundingSphere()
   }
 

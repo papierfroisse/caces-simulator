@@ -9,13 +9,19 @@ export function Menu() {
   const update = useGameStore((s) => s.updateSettings)
   return (
     <main className="panel panel-menu">
-      <h1>CACES R489, catégorie 3</h1>
-      <p>Chariot frontal électrique de 2,5 tonnes. Commence par la prise de poste, comme au test.</p>
-      <button className="primary" onClick={() => startInspection(drawDefects())}>
-        Prise de poste
+      <h1>Simulateur d’entrepôt</h1>
+      <p>Entrepôt 20 allées, quais de chargement et terminal WMS. Choisis ton poste :</p>
+      <button className="primary" onClick={() => startDriving('warehouse', 'cat1a')}>
+        Préparateur de commandes (Cat. 1A · Picking)
       </button>
-      <button onClick={() => startDriving('warehouse')}>Conduire dans l’entrepôt</button>
-      <button onClick={() => startDriving('school')}>Exercice : ranger une palette en hauteur</button>
+      <button className="primary" onClick={() => startDriving('warehouse', 'cat5')}>
+        Mât rétractable (Cat. 5 · Réassort 6 m)
+      </button>
+      <button className="primary" onClick={() => startDriving('warehouse', 'cat3')}>
+        Cariste frontal (Cat. 3 · Quais &amp; Stock)
+      </button>
+      <button onClick={() => startInspection(drawDefects())}>Tuto : Prise de poste CACES (10 points)</button>
+      <button onClick={() => startDriving('school', 'cat3')}>Tuto : Gerbage en hauteur (zone école)</button>
       <label className="option">
         <input type="checkbox" checked={forgiving} onChange={(e) => update({ forgiving: e.target.checked })} />
         Marge d’entraînement : les petits chocs ne cassent rien

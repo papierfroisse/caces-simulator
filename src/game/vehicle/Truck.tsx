@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody, useAfterPhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier'
 import { EcctrlVehicle, ShapeCastWheel } from 'ecctrl/vehicle'
@@ -6,7 +6,9 @@ import { Euler, Matrix4, Quaternion, Vector3, type Group } from 'three'
 import { useGameStore, type Telemetry } from '../../store/useGameStore'
 import { GROUPS } from '../engine/collisionGroups'
 import { MAX_STEP } from '../engine/clock'
+import { playScanBeep, stopTruckAudio, updateTruckAudio } from '../engine/truckAudio'
 import { IDLE_INPUT, readDriveInput } from '../input/keyboard'
+import { evaluateMissionDrop } from '../wms/missions'
 import type { PalletUnit } from '../world/LoadSystem'
 import { START } from '../world/layout'
 import { DROP_ZONE } from '../world/palletSpec'
@@ -161,6 +163,8 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   const [run] = useState(() => useGameStore.getState().run)
   const [start] = useState(() => START[useGameStore.getState().place])
 
+  useEffect(() => () => stopTruckAudio(), [])
+
   const rearWheels = useRef<Record<string, Group | null>>({})
   const blades = useRef<(RapierCollider | null)[]>([])
   const backrest = useRef<RapierCollider>(null)
@@ -257,13 +261,28 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     if (last.emptyFor < DROP_DELAY) return
     const { unit } = last
     last.unit = null
-    if (!unit.goods || !isLevel(unit)) return
+    const state = useGameStore.getState()
+    const intact = Boolean(unit.goods && unit.sound && isLevel(unit))
     const { x, y, z } = unit.body.translation()
+    if (state.place === 'warehouse' && state.mission && state.mission.palletId === unit.config.id) {
+      const outcome = evaluateMissionDrop(state.mission, unit.config.id, [x, y, z], intact)
+      if (outcome === 'completed') {
+        playScanBeep(true)
+        state.completeMission()
+        return
+      }
+      if (outcome === 'wrong-place') {
+        state.setNotice('mission-wrong')
+        return
+      }
+      return
+    }
+    if (!intact) return
     const [zx, , zz] = DROP_ZONE.position
     const [tx, ty, tz] = slotPose(TARGET_SLOT.rack, TARGET_SLOT.bay, TARGET_SLOT.level, TARGET_SLOT.place).position
     const inZone = y < 0.05 && Math.abs(x - zx) < DROP_ZONE.width / 2 && Math.abs(z - zz) < DROP_ZONE.length / 2
     const onTarget = Math.abs(x - tx) < 0.2 && Math.abs(y - ty) < 0.06 && Math.abs(z - tz) < 0.15
-    useGameStore.getState().setNotice(onTarget ? 'target' : inZone ? 'in-zone' : storedLevel(x, y, z) ? 'stored' : 'elsewhere')
+    state.setNotice(onTarget ? 'target' : inZone ? 'in-zone' : storedLevel(x, y, z) ? 'stored' : 'elsewhere')
   }
 
   /** Aims the kinematic forks at where the truck will be after the coming step. */
@@ -347,7 +366,25 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
       break
     }
     reportDrop(dt)
+    // WMS pickup scan when lifting the target pallet
+    if (
+      game.place === 'warehouse' &&
+      game.mission?.status === 'pickup' &&
+      r.loadKg > 50 &&
+      contacts.current.unit?.config.id === game.mission.palletId
+    ) {
+      playScanBeep(false)
+      game.markMissionPicked()
+    }
     if (!game.tipped && truckInWorld.elements[5] < TIPPED_UP) game.reportTipOver()
+
+    // Audio feedback (electric drive, hydraulic lift pump, reverse beeper)
+    updateTruckAudio({
+      active: operational && !game.tipped,
+      speedMs: speed,
+      liftVelocity: r.mast.liftVelocity,
+      loadKg,
+    })
 
     // Battery
     const accelerationNow = (speed - previousSpeed.current) / dt
@@ -358,6 +395,8 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     }
 
     const carried = contacts.current.unit?.body.translation() ?? null
+    const truckPos = truck.body.translation()
+    const truckYaw = Math.atan2(truck.bodyZAxis.x, truck.bodyZAxis.z)
     publishTelemetry({
       speedKmh: Math.round(msToKmh(speed) * 10) / 10 || 0,
       forkHeightCm: Math.round(forkHeight(r.mast.lift) * 100),
@@ -367,6 +406,9 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
       batteryPercent: game.defects.includes('battery-low') ? 14 : Math.round(r.battery * 100),
       engagement,
       aboveSlot: loadKg > 0 && carried !== null && aboveSlot(carried.x, carried.y, carried.z),
+      truckX: Math.round(truckPos.x * 2) / 2,
+      truckZ: Math.round(truckPos.z * 2) / 2,
+      truckYaw: Math.round(truckYaw * 20) / 20,
     })
   })
 

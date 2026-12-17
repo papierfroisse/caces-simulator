@@ -15,6 +15,10 @@ export function useStationKeys() {
       }
       if (isTextField(e.target)) return
       if (e.code === 'KeyH' && s.phase !== 'menu' && s.keyOn && !s.defects.includes('horn-dead')) startHorn()
+      if (e.code === 'Escape' && s.phase !== 'menu') {
+        s.returnToMenu()
+        return
+      }
       if (s.phase !== 'driving') return
       if (e.key === 'Shift') s.setCreep(true)
       if (e.code === 'Backspace') s.restart()

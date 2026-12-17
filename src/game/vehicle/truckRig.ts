@@ -9,20 +9,36 @@ import { FORKS, MAST } from './truckSpec'
 export interface TruckRig {
   vehicle: EcctrlVehicleHandle | null
   mast: MastState
+  /** Cat. 5 reach truck mast extension (m, 0 = retracted, 0.72 = extended) */
+  reach: number
   steerAngle: number
   battery: number
   loads: LoadSystem | null
   /** kg resting on the forks */
   loadKg: number
+  /** On-foot operator state (Cat. 1A order picking mode) */
+  operator: {
+    onFoot: boolean
+    position: Vector3
+    yaw: number
+    carryingCarton: boolean
+  }
 }
 
 export const createTruckRig = (): TruckRig => ({
   vehicle: null,
   mast: { lift: 0, liftVelocity: 0, tilt: 0 },
+  reach: 0,
   steerAngle: 0,
   battery: 0.8,
   loads: null,
   loadKg: 0,
+  operator: {
+    onFoot: false,
+    position: new Vector3(),
+    yaw: 0,
+    carryingCarton: false,
+  },
 })
 
 const ONE = new Vector3(1, 1, 1)

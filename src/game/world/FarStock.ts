@@ -58,7 +58,8 @@ export class FarStock {
   private add(pallets: StoredPallet[], geometry: BufferGeometry, material: Material) {
     if (pallets.length === 0) return
     const mesh = new InstancedMesh(geometry, material, pallets.length)
-    mesh.castShadow = mesh.receiveShadow = true
+    mesh.castShadow = false
+    mesh.receiveShadow = true
     pallets.forEach((pallet, index) => {
       this.places[pallet.index].push({ mesh, index })
       this.write(mesh, index, pallet, true)

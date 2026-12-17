@@ -5,7 +5,7 @@ import { useGameStore, type CameraMode } from '../../store/useGameStore'
 import { INSPECTION_POINTS } from '../exercises/inspection'
 import { bodyMatrix, type TruckRig } from '../vehicle/truckRig'
 import { FORKS } from '../vehicle/truckSpec'
-import { HALL, HALL_HEIGHT } from '../world/layout'
+import { DOCKS, HALL, HALL_HEIGHT, TRAILER } from '../world/layout'
 import { CENTRED, direction, drag, wheel, type Look } from './look'
 
 interface View {
@@ -42,8 +42,26 @@ const INSPECTION_RESPONSE = 5
 /** px covered by the inspection panel: the view is centred on what is left. See .panel-inspection. */
 const PANEL_WIDTH = 424
 
-/** Keeps the camera on this side of the walls. */
-const insideHall = (v: number, size: number) => MathUtils.clamp(v, 0.7 - size / 2, size / 2 - 0.7)
+/** Keeps the camera inside the hall, or inside an open trailer when the truck drives into a dock. */
+function clampCamera(pos: Vector3, truckX: number, truckZ: number) {
+  const southWall = -HALL.length / 2
+  const trailerDock = DOCKS.find((d) => d.trailer && Math.abs(truckX - d.x) < TRAILER.width / 2 + 0.4)
+  if (trailerDock && (truckZ < southWall + 2.5 || pos.z < southWall + 0.7)) {
+    const insideTrailer = pos.z < southWall
+    if (insideTrailer) {
+      return [
+        MathUtils.clamp(pos.x, trailerDock.x - TRAILER.width / 2 + 0.25, trailerDock.x + TRAILER.width / 2 - 0.25),
+        MathUtils.clamp(pos.y, 0.25, TRAILER.height - 0.25),
+        MathUtils.clamp(pos.z, southWall - 0.4 - TRAILER.length + 0.4, HALL.length / 2 - 0.7),
+      ] as const
+    }
+  }
+  return [
+    MathUtils.clamp(pos.x, 0.7 - HALL.width / 2, HALL.width / 2 - 0.7),
+    MathUtils.clamp(pos.y, 0.25, HALL_HEIGHT - 0.9),
+    MathUtils.clamp(pos.z, 0.7 - HALL.length / 2, HALL.length / 2 - 0.7),
+  ] as const
+}
 
 const truck = new Matrix4()
 const eye = new Vector3()
@@ -153,9 +171,31 @@ export function CameraRig({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     shown.current.zoom += (wanted.zoom - shown.current.zoom) * ease
     const { yaw: lookYaw, pitch: lookPitch, zoom } = shown.current
     const view = VIEWS[cameraMode]
+    const op = rigRef.current.operator
+
+    // First-person walking view when stepped off the Cat. 1A order picker
+    if (op.onFoot) {
+      camera.position.set(op.position.x, 1.68, op.position.z)
+      const [dx, dy, dz] = direction(op.yaw + lookYaw, lookPitch)
+      target.set(op.position.x + dx, 1.68 + dy, op.position.z + dz)
+      camera.lookAt(target)
+      setFov(70)
+      return
+    }
+
     const bladeHeight = FORKS.loweredTop + rigRef.current.mast.lift
 
     if (cameraMode === 'cab') {
+      const vehicleType = useGameStore.getState().vehicleType
+      if (vehicleType === 'cat1a') {
+        // Standing operator eye position looking over the black guard bar & WMS terminal
+        const standEye = [0, 1.66, 0.18] as const
+        camera.position.copy(eye.set(...standEye).applyMatrix4(truck))
+        target.set(...direction(lookYaw, 0.12 + lookPitch)).add(eye.set(...standEye))
+        camera.lookAt(target.applyMatrix4(truck))
+        setFov(FOV_CAB * MathUtils.clamp(zoom, 0.6, 1.2))
+        return
+      }
       // Looks down at low forks, and follows them up.
       const pitch = Math.atan2(CAB_EYE[1] - Math.max(0.75, bladeHeight), 3)
       camera.position.copy(eye.set(...CAB_EYE).applyMatrix4(truck))
@@ -183,11 +223,8 @@ export function CameraRig({ rigRef }: { rigRef: RefObject<TruckRig> }) {
         .multiplyScalar(-view.distance * zoom)
         .add(target)
     }
-    camera.position.set(
-      insideHall(eye.x, HALL.width),
-      MathUtils.clamp(eye.y, 0.25, HALL_HEIGHT - 0.9),
-      insideHall(eye.z, HALL.length),
-    )
+    const [cx, cy, cz] = clampCamera(eye, x, z)
+    camera.position.set(cx, cy, cz)
     camera.lookAt(target)
     if (cameraMode !== 'chase') return setFov(view.fov)
     const velocity = body.linvel()

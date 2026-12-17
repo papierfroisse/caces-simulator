@@ -13,6 +13,8 @@ const keys = (patch: Partial<DriveInput> = {}): DriveInput => ({
   lower: false,
   tiltBack: false,
   tiltForward: false,
+  reachOut: false,
+  reachIn: false,
   ...patch,
 })
 

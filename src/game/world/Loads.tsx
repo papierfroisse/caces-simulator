@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useAfterPhysicsStep, useRapier } from '@react-three/rapier'
-import { BoxGeometry, DynamicDrawUsage, Matrix4, MeshPhysicalMaterial, MeshStandardMaterial, Vector3, type Group, type BufferGeometry, type InstancedMesh } from 'three'
+import { BoxGeometry, DynamicDrawUsage, Matrix4, MeshPhysicalMaterial, MeshStandardMaterial, Vector2, Vector3, type Group, type BufferGeometry, type InstancedMesh } from 'three'
 import { useGameStore } from '../../store/useGameStore'
 import { box, merge, roundedBox } from '../engine/geometry'
 import { playKnock } from '../engine/sounds'
-import { cardboardTexture, woodTexture } from '../engine/textures'
+import { cardboardNormalTexture, cardboardRoughnessTexture, cardboardTexture, woodNormalTexture, woodTexture } from '../engine/textures'
 import type { TruckRig } from '../vehicle/truckRig'
 import { FarStock } from './FarStock'
 import { START } from './layout'
@@ -13,14 +13,26 @@ import { bodyPose, CRUSHED_HEIGHT, LoadSystem, type PalletUnit } from './LoadSys
 import { TRAINING_MARGIN } from './breakage'
 import { CARTON, cartonsPerLayer, goodsHeight, PALLET, PALLETS, WOOD_PIECES } from './palletSpec'
 
-const wood = new MeshStandardMaterial({ map: woodTexture(), roughness: 0.9 })
-const cardboard = new MeshStandardMaterial({ map: cardboardTexture(), roughness: 0.92 })
+const wood = new MeshStandardMaterial({
+  map: woodTexture(),
+  normalMap: woodNormalTexture(),
+  normalScale: new Vector2(0.35, 0.35),
+  roughness: 0.9,
+})
+const cardboard = new MeshStandardMaterial({
+  map: cardboardTexture(),
+  normalMap: cardboardNormalTexture(),
+  normalScale: new Vector2(0.35, 0.35),
+  roughnessMap: cardboardRoughnessTexture(),
+  roughness: 1,
+})
 const film = new MeshPhysicalMaterial({
   color: '#ffffff',
   transparent: true,
-  opacity: 0.1,
-  roughness: 0.12,
+  opacity: 0.16,
+  roughness: 0.08,
   clearcoat: 1,
+  reflectivity: 0.9,
   depthWrite: false,
 })
 

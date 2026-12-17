@@ -10,6 +10,8 @@ export type Action =
   | 'lower'
   | 'tiltBack'
   | 'tiltForward'
+  | 'reachOut'
+  | 'reachIn'
 export type DriveInput = Readonly<Record<Action, boolean>>
 
 /**
@@ -30,6 +32,8 @@ const KEY_MAP: Readonly<Record<string, Action>> = {
   KeyF: 'lower',
   KeyT: 'tiltBack',
   KeyG: 'tiltForward',
+  KeyY: 'reachOut',
+  KeyU: 'reachIn',
 }
 
 export const IDLE_INPUT: DriveInput = {
@@ -42,6 +46,8 @@ export const IDLE_INPUT: DriveInput = {
   lower: false,
   tiltBack: false,
   tiltForward: false,
+  reachOut: false,
+  reachIn: false,
 }
 
 const pressedCodes = new Set<string>()

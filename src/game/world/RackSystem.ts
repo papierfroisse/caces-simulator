@@ -2,7 +2,7 @@ import type { RapierContext, RapierRigidBody } from '@react-three/rapier'
 import { Matrix4, Vector3 } from 'three'
 import { GROUPS } from '../engine/collisionGroups'
 import { bodyPose } from './LoadSystem'
-import { bayX, RACK, RACKS, toWorld, uprightX, type RackConfig } from './rackSpec'
+import { bayX, isTunnelOpening, RACK, RACKS, toWorld, uprightX, type RackConfig } from './rackSpec'
 
 const { uprightWidth, uprightHeight, depth, beamHeight, beamDepth, bayWidth, levels } = RACK
 export const POST_DEPTH = 0.08
@@ -85,12 +85,15 @@ export class RackSystem {
       }
       let slot = 0
       for (let bay = 0; bay < rack.bays; bay++)
-        for (const height of levels.slice(1))
+        for (let level = 1; level < levels.length; level++) {
+          if (isTunnelOpening(rack, bay, level)) continue
+          const height = levels[level]
           for (const side of [-1, 1]) {
             const body = place(rack, bayX(rack, bay), height - beamHeight / 2, side * BEAM_Z)
             solid(body, [bayWidth / 2 - 0.004, beamHeight / 2, beamDepth / 2], [0, 0, 0], BEAM_MASS)
             this.add(this.beams, { rack, bay, slot: slot++, body, shock: 0, fallen: false })
           }
+        }
     }
   }
 
@@ -124,11 +127,18 @@ export class RackSystem {
       part.shock *= Math.exp(-dt / SHOCK_TIME)
       if (part.shock < 1) this.shaken.delete(part)
     }
+    const toCollapse: { part: RackFrame | RackBeam; shock: number }[] = []
+    const events: { event: RackEvent; shock: number }[] = []
     for (let i = 0; i < truck.numColliders(); i++) {
       const collider = truck.collider(i)
+      // Collect touching colliders first, then query manifolds outside contactPairsWith (no nested WASM world borrow).
+      const touching: Parameters<Parameters<typeof this.world.contactPairsWith>[1]>[0][] = []
       this.world.contactPairsWith(collider, (other) => {
+        touching.push(other)
+      })
+      for (const other of touching) {
         const part = this.parts.get(other.parent()?.handle ?? -1)
-        if (!part || part.fallen) return
+        if (!part || part.fallen) continue
         this.shaken.add(part)
         this.world.contactPair(collider, other, (manifold) => {
           // Forks resting on a beam push it down: that is its job, not a knock.
@@ -136,21 +146,30 @@ export class RackSystem {
           const sideways = Math.hypot(normal.x, normal.z)
           for (let c = 0; c < manifold.numContacts(); c++) part.shock += manifold.contactImpulse(c) * sideways
         })
-        if (part.shock < limits.knock) return
+        if (part.shock < limits.knock) continue
         const { shock } = part
         if (shock > limits.collapse) {
-          this.collapse(part)
-          this.onEvent('rack-collapsed', shock)
-          return
+          toCollapse.push({ part, shock })
+          continue
         }
-        if (shock <= limits.bend) return this.onEvent('rack-touched', shock)
+        if (shock <= limits.bend) {
+          events.push({ event: 'rack-touched', shock })
+          continue
+        }
         if ('bent' in part) {
           point.copy(truck.translation() as Vector3).applyMatrix4(bodyPose(part.body, inverse).invert())
           part.bent[point.z < 0 ? 0 : 1] = true
           this.damaged.add(part)
         }
-        this.onEvent('rack-hit', shock)
-      })
+        events.push({ event: 'rack-hit', shock })
+      }
     }
+    // Mutate Rapier bodies ONLY after contactPairsWith borrows are released (prevents Rust RefCell panic).
+    for (const { part, shock } of toCollapse) {
+      if (part.fallen) continue
+      this.collapse(part)
+      this.onEvent('rack-collapsed', shock)
+    }
+    for (const { event, shock } of events) this.onEvent(event, shock)
   }
 }

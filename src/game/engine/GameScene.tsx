@@ -6,11 +6,16 @@ import { useGameStore } from '../../store/useGameStore'
 import { CameraRig } from '../camera/CameraRig'
 import { useKeyboardInput } from '../input/keyboard'
 import { useStationKeys } from '../input/useStationKeys'
+import { OrderPicker } from '../vehicle/OrderPicker'
+import { ReachTruck } from '../vehicle/ReachTruck'
 import { Truck } from '../vehicle/Truck'
 import { createTruckRig, type TruckRig } from '../vehicle/truckRig'
 import { START } from '../world/layout'
+import { AiTraffic } from '../world/AiTraffic'
 import { Lighting } from '../world/Lighting'
 import { Loads } from '../world/Loads'
+import { MissionMarkers } from '../world/MissionMarkers'
+import { PostEffects } from '../world/PostEffects'
 import { Racks } from '../world/Racks'
 import { Warehouse } from '../world/Warehouse'
 import { MAX_STEP } from './clock'
@@ -26,6 +31,7 @@ export function GameScene() {
   const rigRef = useRef<TruckRig>(null!)
   rigRef.current ??= createTruckRig()
   const debugPhysics = useGameStore((s) => s.settings.debugPhysics)
+  const vehicleType = useGameStore((s) => s.vehicleType)
   const getThree = useThree((s) => s.get)
   useKeyboardInput()
   useStationKeys()
@@ -42,10 +48,19 @@ export function GameScene() {
         <Warehouse />
         <Racks rigRef={rigRef} />
         <Loads rigRef={rigRef} />
-        <Truck rigRef={rigRef} />
+        <MissionMarkers />
+        <AiTraffic />
+        {vehicleType === 'cat1a' ? (
+          <OrderPicker rigRef={rigRef} />
+        ) : vehicleType === 'cat5' ? (
+          <ReachTruck rigRef={rigRef} />
+        ) : (
+          <Truck rigRef={rigRef} />
+        )}
         <TimeControl maxDelta={MAX_STEP} />
         <CameraRig rigRef={rigRef} />
       </Physics>
+      <PostEffects />
     </>
   )
 }

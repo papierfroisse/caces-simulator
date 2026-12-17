@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
+import { MeshReflectorMaterial } from '@react-three/drei'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import { Vector2 } from 'three'
 import { useGameStore } from '../../store/useGameStore'
 import { GROUPS } from '../engine/collisionGroups'
-import { concreteTexture } from '../engine/textures'
+import { concreteNormalTexture, concreteRoughnessTexture, concreteTexture } from '../engine/textures'
 import { Fittings } from './Fittings'
 import { FloorMarking } from './FloorMarking'
 import { DOCKS, HALL, HALL_HEIGHT, START } from './layout'
@@ -72,10 +74,20 @@ function OilStain() {
 /** The hall: concrete slabs, four walls, roof, signs and the painted zones of the exercise. */
 export function Warehouse() {
   const concrete = useMemo(() => {
-    const texture = concreteTexture()
-    texture.repeat.set(WIDTH / SLAB, LENGTH / SLAB)
-    return texture
+    const map = concreteTexture()
+    const normalMap = concreteNormalTexture()
+    const roughnessMap = concreteRoughnessTexture()
+    for (const tex of [map, normalMap, roughnessMap]) tex.repeat.set(WIDTH / SLAB, LENGTH / SLAB)
+    return { map, normalMap, roughnessMap, normalScale: new Vector2(0.3, 0.3) }
   }, [])
+  useEffect(
+    () => () => {
+      concrete.map.dispose()
+      concrete.normalMap.dispose()
+      concrete.roughnessMap.dispose()
+    },
+    [concrete],
+  )
   return (
     <>
       <RigidBody type="fixed" colliders={false}>
@@ -87,14 +99,30 @@ export function Warehouse() {
         />
         <mesh receiveShadow rotation-x={-Math.PI / 2}>
           <planeGeometry args={[WIDTH, LENGTH]} />
-          <meshStandardMaterial map={concrete} roughness={0.38} />
+          <MeshReflectorMaterial
+            map={concrete.map}
+            normalMap={concrete.normalMap}
+            normalScale={concrete.normalScale}
+            roughnessMap={concrete.roughnessMap}
+            mirror={0.35}
+            blur={[320, 120]}
+            resolution={512}
+            mixBlur={0.9}
+            mixStrength={1.35}
+            roughness={0.85}
+            metalness={0.18}
+            depthScale={0.4}
+            minDepthThreshold={0.4}
+            maxDepthThreshold={1.4}
+            color="#b8bec2"
+          />
         </mesh>
         {WALLS.map(({ position, size: [x, y, z] }) => (
           <group key={position.join()} position={position}>
             <CuboidCollider args={[x / 2, y / 2, z / 2]} friction={0.2} collisionGroups={GROUPS.structure} />
             <mesh receiveShadow>
               <boxGeometry args={[x, y, z]} />
-              <meshStandardMaterial color="#c9ced2" roughness={0.9} />
+              <meshStandardMaterial color="#adb5bc" roughness={0.85} />
             </mesh>
           </group>
         ))}

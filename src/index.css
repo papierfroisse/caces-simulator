@@ -242,3 +242,158 @@ body {
   font-weight: 400;
   text-decoration: underline;
 }
+
+.minimap {
+  position: fixed;
+  top: 64px;
+  left: 20px;
+  padding: 6px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid rgb(255 255 255 / 10%);
+  pointer-events: none;
+}
+
+.minimap svg {
+  display: block;
+}
+
+.wms-terminal {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  width: 320px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid rgb(255 255 255 / 12%);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.wms-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.wms-badge {
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.wms-score {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wms-title {
+  font-weight: 600;
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+
+.wms-product {
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 6%);
+  margin-bottom: 8px;
+}
+
+.wms-meta {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.wms-steps {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.wms-step {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 4%);
+  color: var(--muted);
+}
+
+.wms-step-active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.wms-step-pickup {
+  background: rgb(255 159 28 / 22%);
+  border-left: 3px solid #ff9f1c;
+}
+
+.wms-step-drop {
+  background: rgb(46 204 113 / 22%);
+  border-left: 3px solid #2ecc71;
+}
+
+.wms-step-done {
+  text-decoration: line-through;
+  opacity: 0.65;
+}
+
+.wms-step-tag {
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.wms-step-addr {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 12px;
+  text-align: right;
+}
+
+.wms-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.wms-distance {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wms-flows {
+  display: flex;
+  gap: 4px;
+}
+
+.wms-btn {
+  font: inherit;
+  font-size: 11px;
+  padding: 4px 7px;
+  border: 1px solid rgb(255 255 255 / 15%);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.wms-btn:hover {
+  color: var(--text);
+  border-color: rgb(255 255 255 / 35%);
+}
+
+.wms-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}

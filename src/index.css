@@ -16,12 +16,7 @@
 }
 
 canvas {
-  cursor: grab;
   touch-action: none;
-}
-
-canvas:active {
-  cursor: grabbing;
 }
 
 html,

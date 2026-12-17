@@ -52,8 +52,10 @@ export function readDriveInput(): DriveInput {
   return input
 }
 
-const isTextField = (target: EventTarget | null) =>
-  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+/** A ticked box or a moved slider keeps the focus, but nobody types in it: the truck must still obey. */
+export const isTextField = (target: EventTarget | null) =>
+  (target instanceof HTMLInputElement && !['checkbox', 'radio', 'range', 'button'].includes(target.type)) ||
+  target instanceof HTMLTextAreaElement
 
 /** Mount once. Releases every key on blur, otherwise the truck would keep driving after Alt+Tab. */
 export function useKeyboardInput() {

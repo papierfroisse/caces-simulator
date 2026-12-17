@@ -48,5 +48,10 @@ export function DebugPanel() {
     },
   })
 
+  // A number field left focused would keep the keyboard for itself.
+  useEffect(() => {
+    if (!open && document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  }, [open])
+
   return <Leva hidden={!open} titleBar={{ title: 'Réglages (F2)' }} theme={{ sizes: { rootWidth: '320px', controlWidth: '150px' } }} />
 }

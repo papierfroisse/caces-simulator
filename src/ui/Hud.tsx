@@ -28,10 +28,11 @@ const TOUCH_NOTICE_MS = 4000
 function useAdvice(): Advice | null {
   const { telemetry: t, keyOn, parkingBrake, seatBelt, notice } = useGameStore()
   const moving = Math.abs(t.speedKmh) > 2
-  if (notice && (notice === 'rack-touched' || NOTICES[notice].tone === 'warning')) return NOTICES[notice]
+  // First what keeps the truck from moving: otherwise the keyboard seems dead.
   if (!seatBelt) return { text: 'Boucle ta ceinture (B)', tone: moving ? 'warning' : 'info' }
   if (!keyOn) return { text: 'Mets le contact (K)', tone: 'info' }
   if (parkingBrake) return { text: 'Desserre le frein de parc (P)', tone: 'info' }
+  if (notice && (notice === 'rack-touched' || NOTICES[notice].tone === 'warning')) return NOTICES[notice]
   if (t.batteryPercent <= 20) return { text: 'Batterie à 20 % : levée coupée, il faut recharger', tone: 'warning' }
   if (t.aboveSlot) return { text: 'Palette bien placée : arrête-toi et descends (F)', tone: 'success' }
   if (moving && t.forkHeightCm > TRAVEL_HEIGHT_CM + TRAVEL_HEIGHT_TOLERANCE_CM)

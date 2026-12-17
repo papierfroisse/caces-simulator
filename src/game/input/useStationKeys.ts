@@ -1,17 +1,19 @@
 import { useEffect } from 'react'
 import { useGameStore } from '../../store/useGameStore'
+import { isTextField } from './keyboard'
 import { startHorn, stopHorn } from '../engine/horn'
 
 /** One-shot keys of the driver's station: contact, parking brake, belt, horn, camera. */
 export function useStationKeys() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.target instanceof HTMLInputElement) return
+      if (e.repeat || e.ctrlKey || e.metaKey) return
       const s = useGameStore.getState()
       if (e.code === 'F2') {
         e.preventDefault()
         s.toggleDebugPanel()
       }
+      if (isTextField(e.target)) return
       if (e.code === 'KeyH' && s.phase !== 'menu' && s.keyOn && !s.defects.includes('horn-dead')) startHorn()
       if (s.phase !== 'driving') return
       if (e.key === 'Shift') s.setCreep(true)

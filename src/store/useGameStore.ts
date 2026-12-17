@@ -9,8 +9,6 @@ export interface Settings {
   acceleration: number
   debugPhysics: boolean
   showFps: boolean
-  /** Training margin: pallets and racks withstand more than real ones */
-  forgiving: boolean
 }
 
 /** Rounded values published by the simulation for the HUD and the truck's display. */
@@ -29,10 +27,10 @@ export interface Telemetry {
 }
 
 /** Last thing worth telling the driver about the loads or the racks. */
-export type Notice = 'in-zone' | 'target' | 'stored' | 'elsewhere' | 'goods-lost' | 'pallet-broken' | RackEvent
+export type Notice = 'in-zone' | 'target' | 'stored' | 'elsewhere' | 'not-level' | 'unsupported' | 'too-heavy' | RackEvent
 
 /** From the lightest knock to the worst */
-const RACK_EVENTS: readonly (Notice | null)[] = ['rack-touched', 'rack-hit', 'rack-collapsed'] satisfies RackEvent[]
+const RACK_EVENTS: readonly (Notice | null)[] = ['rack-touched', 'rack-hit'] satisfies RackEvent[]
 
 export type Phase = 'menu' | 'inspection' | 'report' | 'driving'
 export type CameraMode = 'chase' | 'cab' | 'forks' | 'top'
@@ -55,8 +53,6 @@ interface GameState {
   inspectionStep: number
   answers: Readonly<Record<string, Answer>>
   notice: Notice | null
-  /** Ids of the pallets that lost their goods or broke */
-  lostLoads: readonly string[]
   rackHits: number
   tipped: boolean
   /** Changes to rebuild the whole scene from scratch */
@@ -76,7 +72,6 @@ interface GameState {
   finishInspection: () => void
   startDriving: () => void
   setNotice: (notice: Notice | null) => void
-  reportLoss: (palletId: string, notice: 'goods-lost' | 'pallet-broken') => void
   reportRackHit: (notice: RackEvent) => void
   reportTipOver: () => void
   restart: () => void
@@ -88,10 +83,9 @@ export const DEFAULT_SETTINGS: Settings = {
   acceleration: 3,
   debugPhysics: false,
   showFps: true,
-  forgiving: true,
 }
 
-const CLEAN = { notice: null, lostLoads: [] as readonly string[], rackHits: 0, tipped: false }
+const CLEAN = { notice: null, rackHits: 0, tipped: false }
 const PARKED = { keyOn: false, parkingBrake: true, seatBelt: false, creep: false }
 
 export const useGameStore = create<GameState>()((set) => ({
@@ -133,8 +127,6 @@ export const useGameStore = create<GameState>()((set) => ({
   // A truck with a defect is never driven: the driver gets a sound one.
   startDriving: () => set({ phase: 'driving', defects: [], ...PARKED }),
   setNotice: (notice) => set({ notice }),
-  reportLoss: (id, notice) =>
-    set((s) => ({ notice: s.notice === 'rack-collapsed' ? s.notice : notice, lostLoads: s.lostLoads.includes(id) ? s.lostLoads : [...s.lostLoads, id] })),
   // One knock lasts several steps: it counts once until something else happens.
   reportRackHit: (notice) =>
     set((s) => {

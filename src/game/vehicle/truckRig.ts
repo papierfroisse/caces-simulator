@@ -1,7 +1,7 @@
 import type { RapierRigidBody } from '@react-three/rapier'
 import type { EcctrlVehicleHandle } from 'ecctrl/vehicle'
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import type { LoadSystem } from '../world/LoadSystem'
+import type { LoadSystem, PalletUnit } from '../world/LoadSystem'
 import type { MastState } from './mastModel'
 import { FORKS, MAST } from './truckSpec'
 
@@ -12,6 +12,8 @@ export interface TruckRig {
   steerAngle: number
   battery: number
   loads: LoadSystem | null
+  /** Pallet on the forks */
+  carried: PalletUnit | null
   /** kg resting on the forks */
   loadKg: number
 }
@@ -22,6 +24,7 @@ export const createTruckRig = (): TruckRig => ({
   steerAngle: 0,
   battery: 0.8,
   loads: null,
+  carried: null,
   loadKg: 0,
 })
 

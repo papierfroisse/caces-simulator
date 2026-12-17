@@ -15,14 +15,16 @@ const NOTICES: Record<Notice, Advice> = {
   target: { text: 'Palette rangée au bon emplacement du palettier. Recule bien droit', tone: 'success' },
   stored: { text: 'Palette rangée dans le palettier. Recule bien droit', tone: 'success' },
   elsewhere: { text: 'Palette posée hors des emplacements', tone: 'info' },
-  'goods-lost': { text: 'Chargement tombé : arrête-toi et balise la zone', tone: 'warning' },
-  'pallet-broken': { text: 'Palette cassée : arrête-toi et balise la zone', tone: 'warning' },
+  'not-level': { text: 'Remets le mât droit (G ou T) : la palette doit être à plat pour la poser', tone: 'info' },
+  unsupported: { text: 'La palette dépasse : elle doit reposer en entier. Relève (R) et replace-toi', tone: 'info' },
+  'too-heavy': { text: 'Charge trop lourde pour ce chariot', tone: 'warning' },
   'rack-touched': { text: 'Choc léger dans le palettier : rien de cassé, recule doucement', tone: 'info' },
-  'rack-hit': { text: 'Choc dans le palettier : arrête-toi et signale-le, il peut s’effondrer', tone: 'warning' },
-  'rack-collapsed': { text: 'Palettier effondré : reste dans le chariot, puis fais évacuer la zone', tone: 'warning' },
+  'rack-hit': { text: 'Choc dans le palettier : arrête-toi et signale-le', tone: 'warning' },
 }
 
-const TOUCH_NOTICE_MS = 4000
+/** Remarks that go away on their own */
+const PASSING: readonly Notice[] = ['rack-touched', 'not-level', 'unsupported']
+const PASSING_MS = 4000
 
 /** Most urgent thing the driver should know right now. */
 function useAdvice(): Advice | null {
@@ -32,7 +34,7 @@ function useAdvice(): Advice | null {
   if (!seatBelt) return { text: 'Boucle ta ceinture (B)', tone: moving ? 'warning' : 'info' }
   if (!keyOn) return { text: 'Mets le contact (K)', tone: 'info' }
   if (parkingBrake) return { text: 'Desserre le frein de parc (P)', tone: 'info' }
-  if (notice && (notice === 'rack-touched' || NOTICES[notice].tone === 'warning')) return NOTICES[notice]
+  if (notice && (PASSING.includes(notice) || NOTICES[notice].tone === 'warning')) return NOTICES[notice]
   if (t.batteryPercent <= 20) return { text: 'Batterie à 20 % : levée coupée, il faut recharger', tone: 'warning' }
   if (t.aboveSlot) return { text: 'Palette bien placée : arrête-toi et descends (F)', tone: 'success' }
   if (moving && t.forkHeightCm > TRAVEL_HEIGHT_CM + TRAVEL_HEIGHT_TOLERANCE_CM)
@@ -75,8 +77,8 @@ export function Hud() {
   const notice = useGameStore((s) => s.notice)
   const setNotice = useGameStore((s) => s.setNotice)
   useEffect(() => {
-    if (notice !== 'rack-touched') return
-    const timer = setTimeout(() => setNotice(null), TOUCH_NOTICE_MS)
+    if (!notice || !PASSING.includes(notice)) return
+    const timer = setTimeout(() => setNotice(null), PASSING_MS)
     return () => clearTimeout(timer)
   }, [notice, setNotice])
   const creep = useGameStore((s) => s.creep)

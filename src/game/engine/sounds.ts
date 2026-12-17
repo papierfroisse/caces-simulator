@@ -18,12 +18,10 @@ function noiseBuffer(audio: AudioContext) {
 
 const VOICES = {
   wood: { frequency: 900, q: 1.2, decay: 0.12 },
-  carton: { frequency: 320, q: 0.7, decay: 0.16 },
-  crack: { frequency: 2300, q: 2.5, decay: 0.07 },
   steel: { frequency: 1500, q: 9, decay: 0.7 },
 } as const
 
-/** s between two sounds of the same kind, so a pile of cartons does not turn into a drone */
+/** s between two sounds of the same kind, so that a long contact does not turn into a drone */
 const MIN_INTERVAL = 0.045
 const last: Partial<Record<keyof typeof VOICES, number>> = {}
 

@@ -26,7 +26,6 @@ export interface PalletConfig {
 
 export const goodsHeight = (p: PalletConfig) => p.goods.layers * CARTON.height
 export const cartonsPerLayer = CARTON.columns * CARTON.rows
-export const cartonMass = (p: PalletConfig) => p.goods.mass / (p.goods.layers * cartonsPerLayer)
 export const palletTotalMass = (p: PalletConfig) => PALLET.mass + p.goods.mass
 
 /** Centre of every carton in the pallet's frame. */
@@ -69,8 +68,6 @@ export const WOOD_PIECES: readonly WoodPiece[] = [
   ...DECK_BOARDS.map(([x, w]): WoodPiece => ({ kind: 'deck', at: [x, height - board / 2, 0], size: [w, board, length] })),
 ]
 
-/** kg/m³, so that the 20 timbers add up to the pallet's mass. */
-export const WOOD_DENSITY = PALLET.mass / WOOD_PIECES.reduce((sum, { size: [x, y, z] }) => sum + x * y * z, 0)
 
 /** Filled slots: [rack, bay, level, place, layers, goods mass]. The rest is free. */
 const STORED: readonly [number, number, number, number, number, number][] = [

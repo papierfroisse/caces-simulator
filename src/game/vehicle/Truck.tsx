@@ -1,34 +1,39 @@
 import { useMemo, useRef, useState, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { CuboidCollider, RigidBody, useAfterPhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier'
+import { CuboidCollider, useAfterPhysicsStep, useRapier, type RapierCollider, type RapierRigidBody } from '@react-three/rapier'
 import { EcctrlVehicle, ShapeCastWheel } from 'ecctrl/vehicle'
 import { Euler, Matrix4, Quaternion, Vector3, type Group } from 'three'
 import { useGameStore, type Telemetry } from '../../store/useGameStore'
 import { GROUPS } from '../engine/collisionGroups'
 import { MAX_STEP } from '../engine/clock'
+import { playKnock } from '../engine/sounds'
 import { IDLE_INPUT, readDriveInput } from '../input/keyboard'
 import type { PalletUnit } from '../world/LoadSystem'
-import { DROP_ZONE } from '../world/palletSpec'
+import { DROP_ZONE, PALLET, palletTotalMass } from '../world/palletSpec'
 import { aboveSlot, slotPose, storedLevel, TARGET_SLOT } from '../world/rackSpec'
 import { canLift, drainBattery } from './batteryModel'
 import { buildCarConfig, buildWheelTuning, msToKmh, rearWheelAngle, resolveDriveCommand, stepSteering } from './driveModel'
 import { assessEngagement, type Engagement, type PalletInForkFrame } from './engagement'
-import { axleAngle, overCapacity, pushReaction, weighLoad } from './forkLoad'
+import { flatten, LEVEL_TOLERANCE, loadHeight, LoadProbe, restingOnForks, slope } from './carry'
+import { axleAngle, overCapacity, transferWeight } from './forkLoad'
 import { forkHeight, stepMast, stopAtLevel, type MastState } from './mastModel'
 import { TruckModel, WheelModel } from './model/TruckModel'
 import { bodyMatrix, forkMatrix, type TruckRig } from './truckRig'
 import { FORKS, MAST, TRUCK } from './truckSpec'
 
 const START_POSITION: [number, number, number] = [0, 0, -8]
-const GRAVITY = 9.81
 /** Slow mode for the last metre before a rack. */
 const CREEP = { speedKmh: 3, acceleration: 0.8 }
 /** Margin kept above whatever stops the blades on their way down. */
 const BLADE_CLEARANCE = 0.004
 /** m per step given back by the lift cylinders when the blades are pushed up */
 const YIELD = 0.002
-/** s without any load on the forks before saying where the pallet ended up */
-const DROP_DELAY = 0.4
+/** Relieved of a load, the truck rises on its tyres: the forks go down by this much so as not to stay wedged under the pallet. */
+const RELEASE_DROP = 0.03
+/** Free height kept under the deck of a pallet the empty forks are in, so that they can come out, m */
+const DECK_PLAY = 0.012
+/** Largest correction of the mast in one step, m */
+const MAX_YIELD = 0.02
 /** Body's up axis below this: the truck is lying on its side. */
 const TIPPED_UP = 0.7
 
@@ -93,7 +98,11 @@ const ROLLING_RESISTANCE = { front: 0.007, rear: 0.0003 }
 /** Makes up for the grip ecctrl spends on spinning up wheels it believes as heavy as the load they carry. */
 const TRACTION_SCALE = 1.5
 
+/** m, the cargo collider is smaller than the load, which may touch what it stands between */
+const CARGO_MARGIN = 0.012
+
 const forkInBody = new Matrix4()
+const forkAt = new Matrix4()
 const truckInWorld = new Matrix4()
 const matrix = new Matrix4()
 const worldToFork = new Matrix4()
@@ -113,33 +122,12 @@ function attachToForks(collider: RapierCollider | null, offset: Vector3) {
 const BLADE_OFFSETS = [1, -1].map(
   (side) => new Vector3(side * FORKS.halfSpread, -FORKS.thickness / 2, FORKS.length / 2),
 )
-/** Averaged with the wood's by Rapier: 0.4, worn steel under a pallet. */
-const FORK_FRICTION = 0.2
-
-/** Vertical part of the fork arms: what a pallet pushed to the heel leans on. */
-const SHANK = { height: 0.46, depth: 0.04 }
-const SHANK_OFFSETS = [1, -1].map((side) => new Vector3(side * FORKS.halfSpread, SHANK.height / 2, -SHANK.depth / 2))
-/** What the loads did to the forks during the last physics step. */
-interface ForkContacts {
-  /** N·s */
-  weight: number
-  push: Vector3
-  /** Weighted sum of the contact points, world */
-  centre: Vector3
-  unit: PalletUnit | null
-}
-
-const isLevel = ({ body }: PalletUnit) => {
-  const { x, z } = body.rotation()
-  return 1 - 2 * (x * x + z * z) > 0.99
-}
-
 /**
  * Category 3 truck. Rapier owns its pose, a pure model animates the mast.
  *
- * Loads are never attached: they sit on a kinematic copy of the forks, held by friction and gravity.
- * A kinematic body feels nothing, so the weight measured at the contacts is given back to the truck
- * as ballast at the same place, and pushes as an opposite impulse.
+ * A pallet lifted with the forks fully in becomes one with them until it is set down on something that
+ * carries all of it. Meanwhile the truck's own cargo collider has its size and its weight: the load
+ * stops the truck against a rack, slows it down and can tip it over.
  */
 export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   const { rapier, world } = useRapier()
@@ -157,14 +145,14 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   const rearWheels = useRef<Record<string, Group | null>>({})
   const blades = useRef<(RapierCollider | null)[]>([])
   const backrest = useRef<RapierCollider>(null)
-  const ballast = useRef<RapierCollider>(null)
-  const surface = useRef<RapierRigidBody>(null)
+  const cargo = useRef<RapierCollider>(null)
+  const probe = useMemo(() => new LoadProbe(rapier, world), [rapier, world])
+  /** Carried pallet in the fork frame */
+  const seat = useRef(new Matrix4())
+  const engaged = useRef<{ unit: PalletUnit | null; state: Engagement }>({ unit: null, state: 'away' })
   const previousSpeed = useRef(0)
-  const contacts = useRef<ForkContacts>({ weight: 0, push: new Vector3(), centre: new Vector3(), unit: null })
-  const overloaded = useRef(false)
   /** The forks have just stopped level: the tilt lever must be released first. */
   const tiltHeld = useRef(false)
-  const lastLoad = useRef<{ unit: PalletUnit | null; emptyFor: number }>({ unit: null, emptyFor: 0 })
 
   /** Same as a blade, a hair thinner so that what merely touches its sides does not count. */
   const bladeShape = useMemo(
@@ -173,110 +161,140 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   )
 
   /** Free height below (or above) the blades, for the current position of the mast. */
-  const bladeClearance = (up: boolean, groups: number) => {
+  const bladeClearance = (up: boolean) => {
     const reach = 0.3
     let free = reach
     matrix.multiplyMatrices(truckInWorld, forkInBody)
     q.setFromRotationMatrix(matrix)
     for (const offset of BLADE_OFFSETS) {
       p.copy(offset).applyMatrix4(matrix)
-      const hit = world.castShape(p, q, { x: 0, y: up ? 1 : -1, z: 0 }, bladeShape, 0, reach, false, undefined, groups)
+      const hit = world.castShape(p, q, { x: 0, y: up ? 1 : -1, z: 0 }, bladeShape, 0, reach, false, undefined, GROUPS.probeSolid)
       if (hit) free = Math.min(free, hit.time_of_impact)
     }
     return free
   }
 
-  /** Blades resting on a beam or on another load stop there: the oil flows, the forks do not go through. */
-  const limitMast = (from: MastState, to: MastState): MastState => {
+  /** Where the carried pallet is, or would be with the mast in that state. */
+  const cargoPose = (mast: MastState, out: Matrix4) => out.copy(truckInWorld).multiply(forkMatrix(mast, forkAt)).multiply(seat.current)
+
+  const pickUp = (unit: PalletUnit) => {
+    const r = rigRef.current
+    forkMatrix(r.mast, forkInBody)
+    restingOnForks(poseOnForks(unit), seat.current)
+    const height = loadHeight(unit.config)
+    cargo.current?.setHalfExtents({ x: PALLET.width / 2 - CARGO_MARGIN, y: height / 2 - CARGO_MARGIN, z: PALLET.length / 2 - CARGO_MARGIN })
+    cargo.current?.setCollisionGroups(GROUPS.forks)
+    r.carried = unit
+    r.loads?.pickUp(unit)
+    useGameStore.getState().setNotice(null)
+  }
+
+  /** Lets go of the pallet if it would stay there, otherwise says why not. */
+  const setDown = (unit: PalletUnit, mast: MastState): boolean => {
+    const r = rigRef.current
+    const { setNotice } = useGameStore.getState()
+    cargoPose(mast, matrix)
+    if (slope(matrix) > LEVEL_TOLERANCE) return setNotice('not-level'), false
+    flatten(matrix)
+    if (!probe.isSupported(matrix)) return setNotice('unsupported'), false
+    p.setFromMatrixPosition(matrix)
+    const { x, z } = p
+    const y = p.y - probe.below(matrix)
+    r.loads?.setDown(unit, matrix, y)
+    playKnock('wood', 0.35)
+    r.carried = null
+    cargo.current?.setCollisionGroups(GROUPS.none)
+
+    const [zx, , zz] = DROP_ZONE.position
+    const [tx, ty, tz] = slotPose(TARGET_SLOT.rack, TARGET_SLOT.bay, TARGET_SLOT.level, TARGET_SLOT.place).position
+    const inZone = y < 0.05 && Math.abs(x - zx) < DROP_ZONE.width / 2 && Math.abs(z - zz) < DROP_ZONE.length / 2
+    const onTarget = Math.abs(x - tx) < 0.2 && Math.abs(y - ty) < 0.06 && Math.abs(z - tz) < 0.15
+    setNotice(onTarget ? 'target' : inZone ? 'in-zone' : storedLevel(x, y, z) ? 'stored' : 'elsewhere')
+    return true
+  }
+
+  /** The load stops on what is under or above it, and is set down when the driver keeps lowering. */
+  const limitLoadedMast = (unit: PalletUnit, from: MastState, to: MastState, lowering: boolean): MastState => {
+    if (to.lift > from.lift) {
+      const room = probe.above(cargoPose(from, matrix), loadHeight(unit.config)) - BLADE_CLEARANCE
+      if (room < to.lift - from.lift) return { ...to, lift: from.lift, liftVelocity: 0 }
+    }
+    const sunk = BLADE_CLEARANCE - probe.below(cargoPose(to, matrix))
+    if (sunk <= 0) return to
+    // Cylinders only push up: whatever presses on the load from below makes the forks give way.
+    const resting = { ...to, lift: to.lift + Math.min(sunk, MAX_YIELD), liftVelocity: 0 }
+    if (!lowering || !setDown(unit, resting)) return resting
+    return { ...resting, lift: Math.max(0, resting.lift - RELEASE_DROP) }
+  }
+
+  /** Empty blades stop against a beam or a pallet, unless they are far enough in to lift it. */
+  const limitEmptyMast = (from: MastState, to: MastState): MastState => {
     const down = to.lift < from.lift
     const tipDown = to.tilt < from.tilt
-    const up = to.lift > from.lift
-    if (up) {
-      const room = bladeClearance(true, GROUPS.probeStructure) - BLADE_CLEARANCE
-      return room > to.lift - from.lift ? to : { ...to, lift: from.lift, liftVelocity: 0 }
+    if (to.lift > from.lift) {
+      const room = bladeClearance(true) - BLADE_CLEARANCE
+      if (room > to.lift - from.lift) return to
+      const { unit, state } = engaged.current
+      const store = useGameStore.getState()
+      if (unit && state === 'ready') {
+        if (overCapacity(palletTotalMass(unit.config))) store.setNotice('too-heavy')
+        else if (Math.abs(from.tilt) > LEVEL_TOLERANCE) store.setNotice('not-level')
+        else pickUp(unit)
+      }
+      return { ...to, lift: from.lift, liftVelocity: 0 }
     }
-    // Lift cylinders only push up: when the truck settles onto a beam, the forks give way.
     if (!down && !tipDown) {
-      const pressed = bladeClearance(false, GROUPS.probeStructure) < BLADE_CLEARANCE / 4
-      return pressed ? { ...to, lift: to.lift + YIELD } : to
+      // Blades resting on a beam, or rubbing under a deck, move away from it.
+      if (bladeClearance(false) < BLADE_CLEARANCE / 4) return { ...to, lift: to.lift + YIELD }
+      const rubbing = engaged.current.state !== 'away' && bladeClearance(true) < DECK_PLAY
+      return rubbing ? { ...to, lift: Math.max(0, to.lift - YIELD) } : to
     }
-    const room = Math.max(0, bladeClearance(false, GROUPS.probeBelow) - BLADE_CLEARANCE)
+    const room = Math.max(0, bladeClearance(false) - BLADE_CLEARANCE)
     const result = { ...to }
     if (down && from.lift - to.lift > room) Object.assign(result, { lift: from.lift - room, liftVelocity: 0 })
     if (tipDown && (from.tilt - to.tilt) * (FORKS.length + 0.3) > room) result.tilt = from.tilt
     return result
   }
 
-  /** Gives the truck what the kinematic forks felt in its place. */
-  const transferLoad = (body: RapierRigidBody, dt: number) => {
+  /** The truck weighs what it carries, where it carries it. */
+  const weigh = (body: RapierRigidBody, dt: number) => {
     const r = rigRef.current
-    const { weight, push, centre, unit } = contacts.current
-    const whole = unit?.goods ? unit.body.mass() : null
-    r.loadKg = weighLoad(r.loadKg, weight / (GRAVITY * dt), whole, dt)
-    overloaded.current = overCapacity(r.loadKg)
-
-    const collider = ballast.current
-    if (collider) {
-      if (weight > 0) {
-        if (unit?.goods) p.copy(unit.body.worldCom() as Vector3)
-        else p.copy(centre).divideScalar(weight).setY(centre.y / weight + 0.3)
-        collider.setTranslationWrtParent(p.applyMatrix4(matrix.copy(truckInWorld).invert()))
-      }
-      collider.setMass(r.loadKg)
-      // Rapier does not do it on its own here, and the load would then weigh nothing.
-      body.recomputeMassPropertiesFromColliders()
-    }
-
-    push.y = 0
-    const strength = push.length()
-    if (strength < 1) return
-    push.divideScalar(strength)
-    const momentum = body.mass() * p.copy(body.linvel() as Vector3).dot(push)
-    const back = pushReaction(strength, r.loadKg, momentum, dt)
-    if (back > 0) body.applyImpulse(push.multiplyScalar(-back), true)
+    const { carried } = r
+    const before = r.loadKg
+    r.loadKg = transferWeight(before, carried ? palletTotalMass(carried.config) : 0, dt)
+    const collider = cargo.current
+    if (!collider) return
+    if (carried) {
+      matrix.multiplyMatrices(forkInBody, seat.current).decompose(p, q, s)
+      collider.setRotationWrtParent(q)
+      collider.setTranslationWrtParent(p.set(0, loadHeight(carried.config) / 2, 0).applyMatrix4(matrix))
+    } else if (before === 0) return
+    collider.setMass(r.loadKg)
+    // Rapier does not do it on its own here, and the load would then weigh nothing.
+    body.recomputeMassPropertiesFromColliders()
   }
 
-  /** Once the forks are free, says where the load they carried has ended up. */
-  const reportDrop = (dt: number) => {
-    const r = rigRef.current
-    const last = lastLoad.current
-    if (r.loadKg > 50) {
-      if (contacts.current.unit) last.unit = contacts.current.unit
-      last.emptyFor = 0
+  /** Pose of a pallet seen from the forks. */
+  const poseOnForks = ({ body }: PalletUnit): PalletInForkFrame => {
+    worldToFork.multiplyMatrices(truckInWorld, forkInBody).invert()
+    bodyMatrix(body, matrix).premultiply(worldToFork).decompose(p, q, s)
+    return { x: p.x, y: p.y, z: p.z, yaw: euler.setFromQuaternion(q, 'YXZ').y }
+  }
+
+  /** Finds the pallet the forks are in, if any. */
+  const findEngaged = () => {
+    const found = engaged.current
+    found.unit = null
+    found.state = 'away'
+    for (const unit of rigRef.current.loads?.units ?? []) {
+      const pose = poseOnForks(unit)
+      if (Math.abs(pose.x) > 1 || Math.abs(pose.z) > 3) continue
+      const state = assessEngagement(pose)
+      if (state === 'away') continue
+      found.unit = unit
+      found.state = state
       return
     }
-    if (!last.unit) return
-    last.emptyFor += dt
-    if (last.emptyFor < DROP_DELAY) return
-    const { unit } = last
-    last.unit = null
-    if (!unit.goods || !isLevel(unit)) return
-    const { x, y, z } = unit.body.translation()
-    const [zx, , zz] = DROP_ZONE.position
-    const [tx, ty, tz] = slotPose(TARGET_SLOT.rack, TARGET_SLOT.bay, TARGET_SLOT.level, TARGET_SLOT.place).position
-    const inZone = y < 0.05 && Math.abs(x - zx) < DROP_ZONE.width / 2 && Math.abs(z - zz) < DROP_ZONE.length / 2
-    const onTarget = Math.abs(x - tx) < 0.2 && Math.abs(y - ty) < 0.06 && Math.abs(z - tz) < 0.15
-    useGameStore.getState().setNotice(onTarget ? 'target' : inZone ? 'in-zone' : storedLevel(x, y, z) ? 'stored' : 'elsewhere')
-  }
-
-  /** Aims the kinematic forks at where the truck will be after the coming step. */
-  const moveSurface = (body: RapierRigidBody, dt: number) => {
-    const forks = surface.current
-    if (!forks) return
-    const v = body.linvel()
-    const w = body.angvel()
-    const com = body.worldCom()
-    const at = body.translation()
-    const [rx, ry, rz] = [at.x - com.x, at.y - com.y, at.z - com.z]
-    const turn = new Quaternion(w.x * dt * 0.5, w.y * dt * 0.5, w.z * dt * 0.5, 1).normalize()
-    p.set(rx, ry, rz).applyQuaternion(turn)
-    p.x += com.x + v.x * dt
-    p.y += com.y + (v.y - GRAVITY * dt) * dt
-    p.z += com.z + v.z * dt
-    q.copy(body.rotation() as Quaternion).premultiply(turn)
-    matrix.compose(p, q, s.set(1, 1, 1)).multiply(forkInBody).decompose(p, q, s)
-    forks.setNextKinematicTranslation(p)
-    forks.setNextKinematicRotation(q)
   }
 
   useFrame((_, delta) => {
@@ -305,11 +323,10 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     }
 
     bodyMatrix(truck.body, truckInWorld)
-    transferLoad(truck.body, dt)
 
     // Mast
     const { loadKg } = r
-    const raise = input.raise && canLift(r.battery) && !overloaded.current
+    const raise = input.raise && canLift(r.battery)
     const mastCommand = {
       lift: Number(raise) - Number(input.lower),
       tilt: Number(input.tiltBack) - Number(input.tiltForward),
@@ -319,27 +336,14 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     forkMatrix(r.mast, forkInBody)
     const levelled = stopAtLevel(r.mast, stepMast(r.mast, mastCommand, loadKg, dt))
     if (levelled.stopped) tiltHeld.current = true
-    r.mast = limitMast(r.mast, levelled.mast)
+    if (!r.carried) findEngaged()
+    const next = levelled.mast
+    r.mast = r.carried ? limitLoadedMast(r.carried, r.mast, next, input.lower) : limitEmptyMast(r.mast, next)
     forkMatrix(r.mast, forkInBody)
     blades.current.forEach((blade, i) => attachToForks(blade, BLADE_OFFSETS[i]))
     attachToForks(backrest.current, BACKREST_OFFSET)
-    moveSurface(truck.body, dt)
-    if (contacts.current.unit && (r.mast.liftVelocity !== 0 || mastCommand.tilt !== 0)) contacts.current.unit.body.wakeUp()
+    weigh(truck.body, dt)
 
-    // Where the forks stand relative to the nearest pallet
-    let engagement: Engagement = 'away'
-    worldToFork.multiplyMatrices(truckInWorld, forkInBody).invert()
-    for (const { body, sound } of r.loads?.units ?? []) {
-      if (!sound) continue
-      bodyMatrix(body, matrix).premultiply(worldToFork).decompose(p, q, s)
-      if (Math.abs(p.x) > 1 || Math.abs(p.z) > 3) continue
-      const pose: PalletInForkFrame = { x: p.x, y: p.y, z: p.z, yaw: euler.setFromQuaternion(q, 'YXZ').y }
-      const state = assessEngagement(pose)
-      if (state === 'away') continue
-      engagement = state
-      break
-    }
-    reportDrop(dt)
     if (!game.tipped && truckInWorld.elements[5] < TIPPED_UP) game.reportTipOver()
 
     // Battery
@@ -350,7 +354,7 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
       r.battery = drainBattery(r.battery, use, dt)
     }
 
-    const carried = contacts.current.unit?.body.translation() ?? null
+    const at = r.carried?.body.translation()
     publishTelemetry({
       speedKmh: Math.round(msToKmh(speed) * 10) / 10 || 0,
       forkHeightCm: Math.round(forkHeight(r.mast.lift) * 100),
@@ -358,50 +362,20 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
       steerDeg: Math.round((r.steerAngle * 180) / Math.PI) || 0,
       loadKg: Math.round(loadKg / 5) * 5,
       batteryPercent: game.defects.includes('battery-low') ? 14 : Math.round(r.battery * 100),
-      engagement,
-      aboveSlot: loadKg > 0 && carried !== null && aboveSlot(carried.x, carried.y, carried.z),
+      engagement: r.carried ? 'ready' : engaged.current.state,
+      aboveSlot: at !== undefined && aboveSlot(at.x, at.y, at.z),
     })
   })
 
-  // Reads what the step just did to the forks.
+  // The load is drawn exactly where the step has just put the forks.
   useAfterPhysicsStep(() => {
-    const forks = surface.current
-    const found = contacts.current
-    found.weight = 0
-    found.unit = null
-    found.push.set(0, 0, 0)
-    found.centre.set(0, 0, 0)
-    if (!forks) return
-    const units = rigRef.current.loads?.units ?? []
-    let heaviest = 0
-    for (let i = 0; i < forks.numColliders(); i++) {
-      const fork = forks.collider(i)
-      world.contactPairsWith(fork, (other) => {
-        let carried = 0
-        world.contactPair(fork, other, (manifold, flipped) => {
-          const normal = manifold.normal()
-          const sign = flipped ? -1 : 1
-          for (let c = 0; c < manifold.numContacts(); c++) {
-            const impulse = manifold.contactImpulse(c)
-            if (impulse <= 0) continue
-            found.push.x += sign * normal.x * impulse
-            found.push.z += sign * normal.z * impulse
-            const lift = sign * normal.y * impulse
-            if (lift <= 0 || c >= manifold.numSolverContacts()) continue
-            found.weight += lift
-            carried += lift
-            found.centre.addScaledVector(manifold.solverContactPoint(c) as Vector3, lift)
-          }
-        })
-        if (carried <= heaviest) return
-        heaviest = carried
-        found.unit = units.find((u) => u.body.handle === other.parent()?.handle) ?? null
-      })
-    }
+    const { vehicle, carried, loads, mast } = rigRef.current
+    if (!vehicle?.body || !carried) return
+    bodyMatrix(vehicle.body, truckInWorld)
+    loads?.follow(carried, cargoPose(mast, matrix))
   })
 
   return (
-    <>
     <EcctrlVehicle
       ref={(handle) => void (rigRef.current.vehicle = handle)}
       carConfig={carConfig}
@@ -439,9 +413,10 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
         collisionGroups={GROUPS.forks}
       />
       <CuboidCollider
-        ref={ballast}
+        ref={cargo}
         args={[0.4, 0.5, 0.6]}
         density={0}
+        friction={0.1}
         collisionGroups={GROUPS.none}
       />
 
@@ -476,28 +451,6 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
         </ShapeCastWheel>
       ))}
     </EcctrlVehicle>
-      <RigidBody ref={surface} type="kinematicPosition" colliders={false} position={[0, FORKS.loweredTop, START_POSITION[2] + FORKS.faceZ]}>
-        {BLADE_OFFSETS.map((offset) => (
-          <CuboidCollider
-            key={offset.x}
-            args={[FORKS.width / 2, FORKS.thickness / 2, FORKS.length / 2]}
-            position={offset}
-            friction={FORK_FRICTION}
-            collisionGroups={GROUPS.forkSurface}
-          />
-        ))}
-        {SHANK_OFFSETS.map((offset) => (
-          <CuboidCollider
-            key={offset.x}
-            args={[FORKS.width / 2, SHANK.height / 2, SHANK.depth / 2]}
-            position={offset}
-            friction={FORK_FRICTION}
-            collisionGroups={GROUPS.forkSurface}
-          />
-        ))}
-        <CuboidCollider args={[0.5, 0.6, 0.015]} position={BACKREST_OFFSET} friction={FORK_FRICTION} collisionGroups={GROUPS.forkSurface} />
-      </RigidBody>
-    </>
   )
 }
 

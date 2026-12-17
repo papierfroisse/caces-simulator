@@ -46,6 +46,15 @@ export function stepMast(state: MastState, command: MastCommand, loadKg: number,
   return { lift, liftVelocity, tilt }
 }
 
+/**
+ * Automatic levelling, as on recent trucks: tilting stops when the forks come level.
+ * Release the control and press again to go further.
+ */
+export function stopAtLevel(from: MastState, to: MastState): { mast: MastState; stopped: boolean } {
+  const crossing = from.tilt !== 0 && from.tilt * to.tilt <= 0
+  return crossing ? { mast: { ...to, tilt: 0 }, stopped: true } : { mast: to, stopped: false }
+}
+
 /** Rise of the inner mast stage: nothing during free lift, then up to the extended height. */
 export function innerStageRise(lift: number): number {
   const ratio = (MAST.extendedHeight - MAST.loweredHeight) / (MAST.maxLift - MAST.freeLift)

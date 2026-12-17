@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { useThree } from '@react-three/fiber'
 import { Physics } from '@react-three/rapier'
 import { TimeControl } from 'ecctrl/time'
 import { useGameStore } from '../../store/useGameStore'
@@ -8,7 +9,8 @@ import { useStationKeys } from '../input/useStationKeys'
 import { Truck } from '../vehicle/Truck'
 import { createTruckRig, type TruckRig } from '../vehicle/truckRig'
 import { Lighting } from '../world/Lighting'
-import { Pallets } from '../world/Pallets'
+import { Loads } from '../world/Loads'
+import { Racks } from '../world/Racks'
 import { Warehouse } from '../world/Warehouse'
 import { MAX_STEP } from './clock'
 
@@ -23,20 +25,22 @@ export function GameScene() {
   const rigRef = useRef<TruckRig>(null!)
   rigRef.current ??= createTruckRig()
   const debugPhysics = useGameStore((s) => s.settings.debugPhysics)
+  const getThree = useThree((s) => s.get)
   useKeyboardInput()
   useStationKeys()
 
   // Lets automated checks read the simulation, in development only.
   useEffect(() => {
-    if (import.meta.env.DEV) Object.assign(window, { __caces: { rig: rigRef, store: useGameStore } })
-  }, [])
+    if (import.meta.env.DEV) Object.assign(window, { __caces: { rig: rigRef, store: useGameStore, three: getThree } })
+  }, [getThree])
 
   return (
     <>
       <Lighting rigRef={rigRef} />
       <Physics paused timeStep="vary" debug={debugPhysics}>
         <Warehouse />
-        <Pallets rigRef={rigRef} />
+        <Racks rigRef={rigRef} />
+        <Loads rigRef={rigRef} />
         <Truck rigRef={rigRef} />
         <TimeControl maxDelta={MAX_STEP} />
         <CameraRig rigRef={rigRef} />

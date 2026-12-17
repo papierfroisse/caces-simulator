@@ -1,14 +1,9 @@
 import type { RapierRigidBody } from '@react-three/rapier'
 import type { EcctrlVehicleHandle } from 'ecctrl/vehicle'
 import { Matrix4, Quaternion, Vector3 } from 'three'
-import type { PalletConfig } from '../world/palletSpec'
+import type { LoadSystem } from '../world/LoadSystem'
 import type { MastState } from './mastModel'
 import { FORKS, MAST } from './truckSpec'
-
-export interface PalletHandle {
-  config: PalletConfig
-  body: RapierRigidBody
-}
 
 /** Live simulation state, mutated every frame. The store only gets rounded copies. */
 export interface TruckRig {
@@ -16,9 +11,9 @@ export interface TruckRig {
   mast: MastState
   steerAngle: number
   battery: number
-  pallets: Map<string, PalletHandle>
-  /** Pallet held by the forks and its pose relative to them. */
-  carried: { pallet: PalletHandle; inFork: Matrix4; mass: number } | null
+  loads: LoadSystem | null
+  /** kg resting on the forks */
+  loadKg: number
 }
 
 export const createTruckRig = (): TruckRig => ({
@@ -26,8 +21,8 @@ export const createTruckRig = (): TruckRig => ({
   mast: { lift: 0, liftVelocity: 0, tilt: 0 },
   steerAngle: 0,
   battery: 0.8,
-  pallets: new Map(),
-  carried: null,
+  loads: null,
+  loadKg: 0,
 })
 
 const ONE = new Vector3(1, 1, 1)

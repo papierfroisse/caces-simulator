@@ -4,11 +4,12 @@ import { useGameStore } from '../../store/useGameStore'
 import { GROUPS } from '../engine/collisionGroups'
 import { box, merge } from '../engine/geometry'
 import { concreteTexture } from '../engine/textures'
+import { Fittings } from './Fittings'
 import { DROP_ZONE, PALLETS } from './palletSpec'
+import { HALL, HALL_HEIGHT, storedLevel } from './rackSpec'
 
-const WIDTH = 40
-const LENGTH = 60
-const WALL_HEIGHT = 5
+const { width: WIDTH, length: LENGTH } = HALL
+const WALL_HEIGHT = HALL_HEIGHT
 const WALL_THICKNESS = 0.4
 
 const WALLS: { position: [number, number, number]; size: [number, number, number] }[] = [
@@ -70,7 +71,7 @@ function OilStain() {
   )
 }
 
-/** Empty warehouse: concrete slabs, four walls and the painted zones of the exercise. */
+/** The hall: concrete slabs, four walls, roof, signs and the painted zones of the exercise. */
 export function Warehouse() {
   const concrete = useMemo(() => {
     const texture = concreteTexture()
@@ -88,7 +89,7 @@ export function Warehouse() {
         />
         <mesh receiveShadow rotation-x={-Math.PI / 2}>
           <planeGeometry args={[WIDTH, LENGTH]} />
-          <meshStandardMaterial map={concrete} roughness={0.55} />
+          <meshStandardMaterial map={concrete} roughness={0.38} />
         </mesh>
         {WALLS.map(({ position, size: [x, y, z] }) => (
           <group key={position.join()} position={position}>
@@ -100,7 +101,7 @@ export function Warehouse() {
           </group>
         ))}
       </RigidBody>
-      {PALLETS.map(({ id, position: [x, , z], rotationY }) => {
+      {PALLETS.filter(({ position }) => storedLevel(...position) === null).map(({ id, position: [x, , z], rotationY }) => {
         const turned = Math.abs(Math.sin(rotationY)) > 0.5
         return (
           <FloorMarking
@@ -120,6 +121,7 @@ export function Warehouse() {
         length={DROP_ZONE.length}
         color="#2f9e57"
       />
+      <Fittings />
       <OilStain />
     </>
   )

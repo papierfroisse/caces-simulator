@@ -1,13 +1,5 @@
 import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three'
-
-/** Small seeded generator: textures look the same on every load. */
-export function seededRandom(seed: number) {
-  let s = seed
-  return () => {
-    s = (s * 16807) % 2147483647
-    return s / 2147483647
-  }
-}
+import { seededRandom } from './random'
 
 function paint(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void, srgb = true) {
   const canvas = document.createElement('canvas')
@@ -139,4 +131,20 @@ export const ratingDecalTexture = () =>
     c.font = 'bold 100px Arial'
     c.textAlign = 'center'
     c.fillText('25', 128, 100)
+  })
+
+/** Hanging warehouse sign: one large word and a smaller line. */
+export const signTexture = (title: string, subtitle: string, color: string) =>
+  paint(1024, 320, (c) => {
+    c.fillStyle = color
+    c.fillRect(0, 0, 1024, 320)
+    c.strokeStyle = '#ffffff'
+    c.lineWidth = 10
+    c.strokeRect(16, 16, 992, 288)
+    c.fillStyle = '#ffffff'
+    c.textAlign = 'center'
+    c.font = 'bold 128px Arial'
+    c.fillText(title, 512, 170, 940)
+    c.font = '58px Arial'
+    c.fillText(subtitle, 512, 256, 940)
   })

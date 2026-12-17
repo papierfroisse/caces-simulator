@@ -36,8 +36,13 @@ export const TRUCK = {
   steerRate: 1.8,
   /** m/s² */
   brakeDeceleration: 4,
-  /** m/s², caps the steering angle as speed rises */
-  maxLateralAcceleration: 3,
+  /**
+   * m/s², caps the steering angle as speed rises: a key is all or nothing, a steering wheel is not.
+   * High enough to throw a load off the forks, or to tip the truck over with the forks raised.
+   */
+  maxLateralAcceleration: 4.2,
+  /** rad, estimate. The rear axle pivots at its centre, so the truck stands on three points. */
+  axleOscillation: deg(3.5),
   /** Solid tyres: short and stiff. */
   suspension: { travel: 0.12, restCompression: 0.03, dampingRatio: 0.5 },
 } as const
@@ -54,6 +59,8 @@ export const MAST = {
   tiltSpeed: deg(4),
   liftSpeed: { laden: 0.46, unladen: 0.63 }, // [T]
   lowerSpeed: { laden: 0.57, unladen: 0.51 }, // [VDI]
+  /** kg going up with the forks, estimate: carriage, fork arms, and half of the inner stage, which rises half as fast. */
+  movingMass: 450,
   /** m/s², hydraulic ramp-up */
   liftAcceleration: 1.5,
 } as const

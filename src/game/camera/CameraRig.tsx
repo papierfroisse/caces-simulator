@@ -5,6 +5,7 @@ import { useGameStore } from '../../store/useGameStore'
 import { INSPECTION_POINTS } from '../exercises/inspection'
 import { bodyMatrix, type TruckRig } from '../vehicle/truckRig'
 import { FORKS } from '../vehicle/truckSpec'
+import { HALL } from '../world/rackSpec'
 
 const CHASE = { distance: 5.6, height: 3.3, lookHeight: 1.1 }
 /** 1/s, higher = the camera swings behind the truck faster */
@@ -18,6 +19,9 @@ const FOV_RESPONSE = 3
 const INSPECTION_RESPONSE = 5
 /** px covered by the inspection panel: the view is centred on what is left. See .panel-inspection. */
 const PANEL_WIDTH = 424
+
+/** Keeps the camera on this side of the walls. */
+const insideHall = (v: number, size: number) => MathUtils.clamp(v, 0.7 - size / 2, size / 2 - 0.7)
 
 const truck = new Matrix4()
 const eye = new Vector3()
@@ -89,9 +93,9 @@ export function CameraRig({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     const diff = Math.atan2(Math.sin(targetYaw - yaw.current), Math.cos(targetYaw - yaw.current))
     yaw.current += diff * (1 - Math.exp(-YAW_RESPONSE * delta))
     camera.position.set(
-      x - Math.sin(yaw.current) * CHASE.distance,
+      insideHall(x - Math.sin(yaw.current) * CHASE.distance, HALL.width),
       y + CHASE.height,
-      z - Math.cos(yaw.current) * CHASE.distance,
+      insideHall(z - Math.cos(yaw.current) * CHASE.distance, HALL.length),
     )
     camera.lookAt(x, y + CHASE.lookHeight, z)
     const velocity = body.linvel()

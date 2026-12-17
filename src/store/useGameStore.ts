@@ -21,7 +21,12 @@ export interface Telemetry {
   loadKg: number
   batteryPercent: number
   engagement: Engagement
+  /** The carried pallet is right above its place in a rack */
+  aboveSlot: boolean
 }
+
+/** Last thing worth telling the driver about the loads or the racks. */
+export type Notice = 'in-zone' | 'target' | 'stored' | 'elsewhere' | 'goods-lost' | 'pallet-broken' | 'rack-hit' | 'rack-collapsed'
 
 export type Phase = 'menu' | 'inspection' | 'report' | 'driving'
 export type CameraMode = 'chase' | 'cab' | 'forks'
@@ -37,12 +42,19 @@ interface GameState {
   keyOn: boolean
   parkingBrake: boolean
   seatBelt: boolean
+  /** Slow mode, while Shift is held */
+  creep: boolean
   /** Start-of-shift inspection */
   defects: readonly DefectId[]
   inspectionStep: number
   answers: Readonly<Record<string, Answer>>
-  /** Last pallet put down: was it inside the drop zone? */
-  lastDrop: 'in-zone' | 'elsewhere' | null
+  notice: Notice | null
+  /** Ids of the pallets that lost their goods or broke */
+  lostLoads: readonly string[]
+  rackHits: number
+  tipped: boolean
+  /** Changes to rebuild the whole scene from scratch */
+  run: number
 
   publish: (telemetry: Telemetry) => void
   updateSettings: (patch: Partial<Settings>) => void
@@ -51,12 +63,17 @@ interface GameState {
   toggleKey: () => void
   toggleParkingBrake: () => void
   toggleSeatBelt: () => void
+  setCreep: (creep: boolean) => void
   startInspection: (defects: readonly DefectId[]) => void
   goToStep: (step: number) => void
   answer: (pointId: string, answer: Answer) => void
   finishInspection: () => void
   startDriving: () => void
-  setLastDrop: (drop: GameState['lastDrop']) => void
+  setNotice: (notice: Notice | null) => void
+  reportLoss: (palletId: string, notice: 'goods-lost' | 'pallet-broken') => void
+  reportRackHit: (notice: 'rack-hit' | 'rack-collapsed') => void
+  reportTipOver: () => void
+  restart: () => void
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,7 +84,8 @@ export const DEFAULT_SETTINGS: Settings = {
   showFps: true,
 }
 
-const PARKED = { keyOn: false, parkingBrake: true, seatBelt: false }
+const CLEAN = { notice: null, lostLoads: [] as readonly string[], rackHits: 0, tipped: false }
+const PARKED = { keyOn: false, parkingBrake: true, seatBelt: false, creep: false }
 
 export const useGameStore = create<GameState>()((set) => ({
   phase: 'menu',
@@ -79,6 +97,7 @@ export const useGameStore = create<GameState>()((set) => ({
     loadKg: 0,
     batteryPercent: 80,
     engagement: 'away',
+    aboveSlot: false,
   },
   settings: DEFAULT_SETTINGS,
   debugPanelOpen: false,
@@ -87,7 +106,8 @@ export const useGameStore = create<GameState>()((set) => ({
   defects: [],
   inspectionStep: 0,
   answers: {},
-  lastDrop: null,
+  ...CLEAN,
+  run: 0,
 
   publish: (telemetry) => set({ telemetry }),
   updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
@@ -97,6 +117,7 @@ export const useGameStore = create<GameState>()((set) => ({
   toggleKey: () => set((s) => ({ keyOn: !s.keyOn })),
   toggleParkingBrake: () => set((s) => ({ parkingBrake: !s.parkingBrake })),
   toggleSeatBelt: () => set((s) => ({ seatBelt: !s.seatBelt })),
+  setCreep: (creep) => set({ creep }),
   startInspection: (defects) =>
     set({ phase: 'inspection', defects, inspectionStep: 0, answers: {}, ...PARKED, keyOn: true }),
   goToStep: (inspectionStep) => set({ inspectionStep }),
@@ -104,5 +125,15 @@ export const useGameStore = create<GameState>()((set) => ({
   finishInspection: () => set({ phase: 'report' }),
   // A truck with a defect is never driven: the driver gets a sound one.
   startDriving: () => set({ phase: 'driving', defects: [], ...PARKED }),
-  setLastDrop: (lastDrop) => set({ lastDrop }),
+  setNotice: (notice) => set({ notice }),
+  reportLoss: (id, notice) =>
+    set((s) => ({ notice: s.notice === 'rack-collapsed' ? s.notice : notice, lostLoads: s.lostLoads.includes(id) ? s.lostLoads : [...s.lostLoads, id] })),
+  // One knock lasts several steps: it counts once until something else happens.
+  reportRackHit: (notice) =>
+    set((s) => {
+      if (s.notice === notice || s.notice === 'rack-collapsed') return s
+      return { notice, rackHits: s.rackHits + (s.notice === 'rack-hit' ? 0 : 1) }
+    }),
+  reportTipOver: () => set({ tipped: true, keyOn: false }),
+  restart: () => set((s) => ({ ...CLEAN, ...PARKED, run: s.run + 1 })),
 }))

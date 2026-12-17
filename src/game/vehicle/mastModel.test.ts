@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { innerStageRise, maxForwardTilt, stepMast, type MastState } from './mastModel'
+import { innerStageRise, maxForwardTilt, stepMast, stopAtLevel, type MastState } from './mastModel'
 import { MAST } from './truckSpec'
 
 const rest: MastState = { lift: 0, liftVelocity: 0, tilt: 0 }
@@ -38,5 +38,14 @@ describe('innerStageRise', () => {
   it('stays put during free lift and reaches the extended height at full lift', () => {
     expect(innerStageRise(MAST.freeLift)).toBe(0)
     expect(MAST.loweredHeight + innerStageRise(MAST.maxLift)).toBeCloseTo(MAST.extendedHeight)
+  })
+})
+
+describe('stopAtLevel', () => {
+  const at = (tilt: number) => ({ lift: 1, liftVelocity: 0, tilt })
+  it('stops at the horizontal from both sides, then lets go further', () => {
+    expect(stopAtLevel(at(0.01), at(-0.01))).toEqual({ mast: at(0), stopped: true })
+    expect(stopAtLevel(at(-0.01), at(0.01)).mast.tilt).toBe(0)
+    expect(stopAtLevel(at(0), at(-0.01))).toEqual({ mast: at(-0.01), stopped: false })
   })
 })

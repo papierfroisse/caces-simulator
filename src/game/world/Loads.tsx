@@ -1,0 +1,141 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { useAfterPhysicsStep, useRapier } from '@react-three/rapier'
+import { BoxGeometry, DynamicDrawUsage, Matrix4, MeshPhysicalMaterial, MeshStandardMaterial, Vector3, type BufferGeometry, type InstancedMesh } from 'three'
+import { useGameStore } from '../../store/useGameStore'
+import { box, merge, roundedBox } from '../engine/geometry'
+import { playKnock } from '../engine/sounds'
+import { cardboardTexture, woodTexture } from '../engine/textures'
+import type { TruckRig } from '../vehicle/truckRig'
+import { bodyPose, CRUSHED_HEIGHT, LoadSystem } from './LoadSystem'
+import { CARTON, goodsHeight, PALLET, PALLETS, WOOD_PIECES } from './palletSpec'
+
+const wood = new MeshStandardMaterial({ map: woodTexture(), roughness: 0.9 })
+const cardboard = new MeshStandardMaterial({ map: cardboardTexture(), roughness: 0.92 })
+const film = new MeshPhysicalMaterial({
+  color: '#ffffff',
+  transparent: true,
+  opacity: 0.1,
+  roughness: 0.12,
+  clearcoat: 1,
+  depthWrite: false,
+})
+
+const palletGeometry = merge(WOOD_PIECES.map(({ size, at }) => box(size, at)))
+const cartonGeometry = roundedBox([CARTON.size - 0.012, CARTON.height - 0.006, CARTON.size - 0.012], 0.008, [0, 0, 0])
+const crushedGeometry = crush(new BoxGeometry(CARTON.size - 0.012, CARTON.height, CARTON.size - 0.012, 8, 6, 8))
+const unitBox = new BoxGeometry(1, 1, 1)
+
+/** Caved-in top, bulging sides and a stove-in corner. */
+function crush(geometry: BufferGeometry) {
+  const at = geometry.getAttribute('position')
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i) / CARTON.size, at.getY(i) / CARTON.height, at.getZ(i) / CARTON.size]
+    const top = y + 0.5
+    const sag = (0.25 - x * x) * (0.25 - z * z) * 16 * 0.16
+    const corner = Math.max(0, x + z - 0.45) * 0.55
+    const folds = Math.sin(y * 19 + x * 5) * 0.012 + Math.sin(x * 23 - z * 17) * 0.008
+    const bulge = 1 + 0.1 * Math.cos(y * Math.PI) + folds
+    at.setXYZ(
+      i,
+      x * CARTON.size * (bulge - corner * 0.3) + top * 0.012,
+      (y * CRUSHED_HEIGHT - top * (sag + corner) * 0.6 + folds * top) * CARTON.height,
+      z * CARTON.size * (bulge - corner * 0.3),
+    )
+  }
+  geometry.computeVertexNormals()
+  return geometry
+}
+
+const HIDDEN = new Matrix4().makeScale(0, 0, 0)
+/** Enough for every timber of about ten destroyed pallets. */
+const MAX_TIMBERS = 400
+
+const pose = new Matrix4()
+const local = new Matrix4()
+const scale = new Vector3()
+
+export function Loads({ rigRef }: { rigRef: RefObject<TruckRig> }) {
+  const { rapier, world } = useRapier()
+  const system = useRef<LoadSystem | null>(null)
+  const pallets = useRef<InstancedMesh>(null)
+  const films = useRef<InstancedMesh>(null)
+  const cartons = useRef<InstancedMesh>(null)
+  const crushed = useRef<InstancedMesh>(null)
+  const timbers = useRef<InstancedMesh>(null)
+  const counts = useMemo(
+    () => ({ pallets: PALLETS.length, cartons: PALLETS.reduce((n, p) => n + p.goods.layers * CARTON.columns * CARTON.rows, 0) }),
+    [],
+  )
+
+  useEffect(() => {
+    const loads = new LoadSystem(rapier, world, PALLETS)
+    loads.onEvent = (event, unit) => {
+      useGameStore.getState().reportLoss(unit.config.id, event)
+      playKnock('crack', event === 'pallet-broken' ? 1 : 0.4)
+    }
+    loads.onKnock = (speed, mass, kind) => playKnock(kind, (speed / 6) * Math.min(1, Math.sqrt(mass / 100)))
+    system.current = loads
+    const rig = rigRef.current
+    rig.loads = loads
+    return () => {
+      rig.loads = null
+      system.current = null
+      loads.dispose()
+    }
+  }, [rapier, world, rigRef])
+
+  useLayoutEffect(() => {
+    for (const mesh of [pallets, films, cartons, crushed, timbers]) {
+      mesh.current?.instanceMatrix.setUsage(DynamicDrawUsage)
+      if (mesh.current) mesh.current.frustumCulled = false
+    }
+  }, [])
+
+  useAfterPhysicsStep((w) => system.current?.step(w.timestep))
+
+  useFrame(() => {
+    const loads = system.current
+    if (!loads || !pallets.current || !films.current || !cartons.current || !crushed.current || !timbers.current) return
+    let c = 0
+    loads.units.forEach((unit, i) => {
+      bodyPose(unit.body, pose)
+      pallets.current!.setMatrixAt(i, unit.sound ? pose : HIDDEN)
+      const height = goodsHeight(unit.config)
+      local.makeTranslation(0, PALLET.height + height / 2, 0).scale(scale.set(0.8, height + 0.01, 1.2)).premultiply(pose)
+      films.current!.setMatrixAt(i, unit.goods ? local : HIDDEN)
+      for (const carton of unit.cartons) {
+        if (carton.loose) bodyPose(carton.loose.body, local)
+        else local.makeTranslation(...carton.at).premultiply(pose)
+        // A quarter or half turn, so that dents do not all look the same way.
+        if (carton.crushed) local.multiply(turn.makeRotationY(Math.floor(carton.seed * 4) * (Math.PI / 2)))
+        cartons.current!.setMatrixAt(c, carton.crushed ? HIDDEN : local)
+        crushed.current!.setMatrixAt(c, carton.crushed ? local : HIDDEN)
+        c++
+      }
+    })
+    let t = 0
+    for (const { body, pieces } of loads.timbers) {
+      bodyPose(body, pose)
+      for (const { at, size } of pieces) {
+        if (t >= MAX_TIMBERS) break
+        // The wood grain runs along the texture's X, boards along their longest side.
+        local.makeTranslation(...at).scale(scale.set(...size)).premultiply(pose)
+        timbers.current.setMatrixAt(t++, local)
+      }
+    }
+    timbers.current.count = t
+    for (const mesh of [pallets, films, cartons, crushed, timbers]) mesh.current!.instanceMatrix.needsUpdate = true
+  })
+
+  return (
+    <>
+      <instancedMesh ref={pallets} args={[palletGeometry, wood, counts.pallets]} castShadow receiveShadow />
+      <instancedMesh ref={cartons} args={[cartonGeometry, cardboard, counts.cartons]} castShadow receiveShadow />
+      <instancedMesh ref={crushed} args={[crushedGeometry, cardboard, counts.cartons]} castShadow receiveShadow />
+      <instancedMesh ref={timbers} args={[unitBox, wood, MAX_TIMBERS]} castShadow receiveShadow />
+      <instancedMesh ref={films} args={[unitBox, film, counts.pallets]} />
+    </>
+  )
+}
+const turn = new Matrix4()

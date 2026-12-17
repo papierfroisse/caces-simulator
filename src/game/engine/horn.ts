@@ -1,11 +1,11 @@
-let context: AudioContext | null = null
+import { audioContext } from './sounds'
+
 let stop: (() => void) | null = null
 
 /** Two-tone electric horn, held for as long as the key is down. */
 export function startHorn() {
   if (stop) return
-  const audio = (context ??= new AudioContext())
-  void audio.resume()
+  const audio = audioContext()
   const gain = audio.createGain()
   gain.gain.value = 0.12
   gain.connect(audio.destination)

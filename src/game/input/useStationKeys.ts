@@ -14,6 +14,9 @@ export function useStationKeys() {
       }
       if (e.code === 'KeyH' && s.phase !== 'menu' && s.keyOn && !s.defects.includes('horn-dead')) startHorn()
       if (s.phase !== 'driving') return
+      if (e.key === 'Shift') s.setCreep(true)
+      if (e.code === 'Backspace') s.restart()
+      if (s.tipped) return
       if (e.code === 'KeyK') s.toggleKey()
       if (e.code === 'KeyP') s.toggleParkingBrake()
       if (e.code === 'KeyB') s.toggleSeatBelt()
@@ -21,14 +24,19 @@ export function useStationKeys() {
     }
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'KeyH') stopHorn()
+      if (e.key === 'Shift') useGameStore.getState().setCreep(false)
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', stopHorn)
+    const onBlur = () => {
+      stopHorn()
+      useGameStore.getState().setCreep(false)
+    }
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', stopHorn)
+      window.removeEventListener('blur', onBlur)
       stopHorn()
     }
   }, [])

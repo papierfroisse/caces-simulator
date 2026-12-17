@@ -1,13 +1,18 @@
 import { useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import type { EcctrlVehicleHandle } from 'ecctrl/vehicle'
-import { Quaternion, Vector3 } from 'three'
+import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three'
 
-const DISTANCE = 6
-const HEIGHT = 3.2
+const DISTANCE = 5.2
+const HEIGHT = 2.5
 const LOOK_HEIGHT = 1
 /** 1/s, higher = the camera swings behind the truck faster */
 const YAW_RESPONSE = 4
+/** The view widens with speed to make it felt. Degrees, and m/s at which it is widest. */
+const FOV_REST = 55
+const FOV_FAST = 75
+const FOV_FULL_SPEED = 5.5
+const FOV_RESPONSE = 3
 
 const forward = new Vector3()
 const rotation = new Quaternion()
@@ -36,6 +41,13 @@ export function FollowCamera({ target }: { target: RefObject<EcctrlVehicleHandle
       position.z - Math.cos(yaw.current) * DISTANCE,
     )
     camera.lookAt(position.x, position.y + LOOK_HEIGHT, position.z)
+
+    if (camera instanceof PerspectiveCamera) {
+      const velocity = body.linvel()
+      const ratio = Math.min(1, Math.hypot(velocity.x, velocity.z) / FOV_FULL_SPEED)
+      camera.fov = MathUtils.damp(camera.fov, MathUtils.lerp(FOV_REST, FOV_FAST, ratio), FOV_RESPONSE, delta)
+      camera.updateProjectionMatrix()
+    }
   })
 
   return null

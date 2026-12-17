@@ -19,8 +19,9 @@ interface GameState {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  maxSpeedKmh: 14,
-  acceleration: 2,
+  // Top of the range in manufacturer data sheets for 2.5-3.5 t counterbalance trucks.
+  maxSpeedKmh: 20,
+  acceleration: 3,
   debugPhysics: false,
   showFps: true,
 }

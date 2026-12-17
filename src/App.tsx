@@ -10,7 +10,7 @@ export default function App() {
   const showFps = useGameStore((s) => s.settings.showFps)
   return (
     <>
-      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 55, near: 0.1, far: 150, position: [0, 3.2, -6] }}>
+      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 55, near: 0.1, far: 150, position: [0, 2.5, -5.2] }}>
         <color attach="background" args={['#dfe5ea']} />
         <Suspense fallback={null}>
           <GameScene />

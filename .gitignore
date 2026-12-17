@@ -38,3 +38,6 @@ Thumbs.db
 # Assets lourds temporaires (modèles de travail non versionnés)
 *.blend1
 /src/assets/_wip/
+
+# Photos d’un vrai entrepôt : gardées sur le PC seulement
+/docs/reference/*.jpg

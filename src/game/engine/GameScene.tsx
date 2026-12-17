@@ -37,7 +37,7 @@ export function GameScene() {
   return (
     <>
       <Lighting rigRef={rigRef} />
-      <Physics paused timeStep="vary" numSolverIterations={8} debug={debugPhysics}>
+      <Physics paused timeStep="vary" debug={debugPhysics}>
         <Warehouse />
         <Racks rigRef={rigRef} />
         <Loads rigRef={rigRef} />

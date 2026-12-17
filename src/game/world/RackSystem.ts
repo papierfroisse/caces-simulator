@@ -9,17 +9,24 @@ export const POST_DEPTH = 0.08
 export const POST_Z = depth / 2 - POST_DEPTH / 2
 const BEAM_Z = depth / 2 - beamDepth / 2
 const FRICTION = 0.4
+/** kg, usual steel sections */
+const FRAME_MASS = 60
+const BEAM_MASS = 22
 
 /**
- * N·s received within about 0.15 s, for a truck of about 4300 kg. Estimates: a knock worth reporting,
- * and a post bent for good (about 6 km/h). Racks are fixed bodies: they never fall.
+ * What a rack withstands, N·s received within about 0.15 s. Estimates, for a truck of about 4300 kg:
+ * a knock worth reporting, a post bent for good, and a post torn off (1.5 m/s lost at once).
  */
-export const RACK_LIMITS = { knock: 1500, bend: 7000 } as const
+export const RACK_LIMITS = { knock: 600, bend: 1700, collapse: 6400 } as const
+/** With the training margin: bends from about 6 km/h, gives way from about 13 km/h. */
+export const TRAINING_RACK_LIMITS: RackLimits = { knock: 1500, bend: 7000, collapse: 16000 }
+type RackLimits = Record<keyof typeof RACK_LIMITS, number>
 const SHOCK_TIME = 0.15
 
 interface Part {
   body: RapierRigidBody
   shock: number
+  fallen: boolean
 }
 export interface RackFrame extends Part {
   rack: RackConfig
@@ -32,22 +39,24 @@ export interface RackBeam extends Part {
   bay: number
 }
 
-/** A light touch, or a hard knock that may have bent a post */
-export type RackEvent = 'rack-touched' | 'rack-hit'
+/** A light touch, a post bent for good, a frame or beam torn off */
+export type RackEvent = 'rack-touched' | 'rack-hit' | 'rack-collapsed'
 
 const inverse = new Matrix4()
 const point = new Vector3()
 
-/** Fixed racks that feel the knocks of the truck and of its load. */
+/** Racks stand on their own until a truck hits them: then posts bend, or a frame goes down with its beams. */
 export class RackSystem {
   readonly frames: RackFrame[] = []
   readonly beams: RackBeam[] = []
   onEvent: (event: RackEvent, impulse: number) => void = () => {}
   private readonly parts = new Map<number, RackFrame | RackBeam>()
   private readonly world: RapierContext['world']
+  private readonly dynamic: number
 
   constructor(rapier: RapierContext['rapier'], world: RapierContext['world']) {
     this.world = world
+    this.dynamic = rapier.RigidBodyType.Dynamic
     const place = (rack: RackConfig, x: number, y: number, z: number) => {
       const [wx, wz] = toWorld(rack, x, z)
       const turn = (rack.quarterTurns * Math.PI) / 4
@@ -56,24 +65,24 @@ export class RackSystem {
         .setRotation({ x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) })
       return world.createRigidBody(desc)
     }
-    const solid = (body: RapierRigidBody, half: [number, number, number], at: [number, number, number]) =>
+    const solid = (body: RapierRigidBody, half: [number, number, number], at: [number, number, number], mass: number) =>
       world.createCollider(
-        rapier.ColliderDesc.cuboid(...half).setTranslation(...at).setFriction(FRICTION).setCollisionGroups(GROUPS.structure),
+        rapier.ColliderDesc.cuboid(...half).setTranslation(...at).setMass(mass).setFriction(FRICTION).setCollisionGroups(GROUPS.structure),
         body,
       )
     for (const rack of RACKS) {
       for (let index = 0; index <= rack.bays; index++) {
         const body = place(rack, uprightX(rack, index), 0, 0)
         for (const side of [-1, 1])
-          solid(body, [uprightWidth / 2, uprightHeight / 2, POST_DEPTH / 2], [0, uprightHeight / 2, side * POST_Z])
-        this.add(this.frames, { rack, index, body, shock: 0, bent: [false, false] })
+          solid(body, [uprightWidth / 2, uprightHeight / 2, POST_DEPTH / 2], [0, uprightHeight / 2, side * POST_Z], FRAME_MASS / 2)
+        this.add(this.frames, { rack, index, body, shock: 0, fallen: false, bent: [false, false] })
       }
       for (let bay = 0; bay < rack.bays; bay++)
         for (const height of levels.slice(1))
           for (const side of [-1, 1]) {
             const body = place(rack, bayX(rack, bay), height - beamHeight / 2, side * BEAM_Z)
-            solid(body, [bayWidth / 2 - 0.004, beamHeight / 2, beamDepth / 2], [0, 0, 0])
-            this.add(this.beams, { rack, bay, body, shock: 0 })
+            solid(body, [bayWidth / 2 - 0.004, beamHeight / 2, beamDepth / 2], [0, 0, 0], BEAM_MASS)
+            this.add(this.beams, { rack, bay, body, shock: 0, fallen: false })
           }
     }
   }
@@ -88,23 +97,41 @@ export class RackSystem {
       if (this.world.getRigidBody(body.handle)) this.world.removeRigidBody(body)
   }
 
+  private release(part: Part) {
+    if (part.fallen) return
+    part.fallen = true
+    part.body.setBodyType(this.dynamic, true)
+  }
+
+  private collapse(part: RackFrame | RackBeam) {
+    this.release(part)
+    if (!('index' in part)) return
+    for (const beam of this.beams)
+      if (beam.rack === part.rack && (beam.bay === part.index || beam.bay === part.index - 1)) this.release(beam)
+  }
+
   /** Call after each physics step with the truck's body. */
-  step(truck: RapierRigidBody, dt: number) {
+  step(truck: RapierRigidBody, dt: number, limits: RackLimits = RACK_LIMITS) {
     for (const part of this.parts.values()) part.shock *= Math.exp(-dt / SHOCK_TIME)
     for (let i = 0; i < truck.numColliders(); i++) {
       const collider = truck.collider(i)
       this.world.contactPairsWith(collider, (other) => {
         const part = this.parts.get(other.parent()?.handle ?? -1)
-        if (!part) return
+        if (!part || part.fallen) return
         this.world.contactPair(collider, other, (manifold) => {
           // Forks resting on a beam push it down: that is its job, not a knock.
           const normal = manifold.normal()
           const sideways = Math.hypot(normal.x, normal.z)
           for (let c = 0; c < manifold.numContacts(); c++) part.shock += manifold.contactImpulse(c) * sideways
         })
-        if (part.shock < RACK_LIMITS.knock) return
+        if (part.shock < limits.knock) return
         const { shock } = part
-        if (shock <= RACK_LIMITS.bend) return this.onEvent('rack-touched', shock)
+        if (shock > limits.collapse) {
+          this.collapse(part)
+          this.onEvent('rack-collapsed', shock)
+          return
+        }
+        if (shock <= limits.bend) return this.onEvent('rack-touched', shock)
         if ('bent' in part) {
           point.copy(truck.translation() as Vector3).applyMatrix4(bodyPose(part.body, inverse).invert())
           part.bent[point.z < 0 ? 0 : 1] = true

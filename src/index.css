@@ -6,6 +6,15 @@
   --accent: #f26a1b;
 }
 
+.option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
 canvas {
   touch-action: none;
 }

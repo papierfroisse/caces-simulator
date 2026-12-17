@@ -5,6 +5,8 @@ import { useGameStore } from '../store/useGameStore'
 export function Menu() {
   const startInspection = useGameStore((s) => s.startInspection)
   const startDriving = useGameStore((s) => s.startDriving)
+  const forgiving = useGameStore((s) => s.settings.forgiving)
+  const update = useGameStore((s) => s.updateSettings)
   return (
     <main className="panel panel-menu">
       <h1>CACES R489, catégorie 3</h1>
@@ -13,6 +15,10 @@ export function Menu() {
         Prise de poste
       </button>
       <button onClick={startDriving}>Conduire directement</button>
+      <label className="option">
+        <input type="checkbox" checked={forgiving} onChange={(e) => update({ forgiving: e.target.checked })} />
+        Marge d’entraînement : les petits chocs ne cassent rien
+      </label>
     </main>
   )
 }

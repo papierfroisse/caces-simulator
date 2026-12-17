@@ -8,7 +8,7 @@ import { box, cylinder, merge } from '../engine/geometry'
 import { playKnock } from '../engine/sounds'
 import type { TruckRig } from '../vehicle/truckRig'
 import { bodyPose } from './LoadSystem'
-import { POST_DEPTH, POST_Z, RackSystem } from './RackSystem'
+import { POST_DEPTH, POST_Z, RACK_LIMITS, RackSystem, TRAINING_RACK_LIMITS } from './RackSystem'
 import { BAY_PITCH, RACK, RACKS, slotPose, TARGET_SLOT } from './rackSpec'
 
 const { uprightWidth, uprightHeight, depth, beamHeight, beamDepth, bayWidth } = RACK
@@ -71,6 +71,8 @@ const guardGeometry = merge([
 
 const FRAMES = RACKS.reduce((n, r) => n + r.bays + 1, 0)
 const BEAMS = RACKS.reduce((n, r) => n + r.bays * (RACK.levels.length - 1) * 2, 0)
+/** Pallets this close to a falling rack must wake up and notice. */
+const WAKE_RADIUS = 6
 
 const HIDDEN = new Matrix4().makeScale(0, 0, 0)
 /** Posts face outwards: front, then rear. */
@@ -96,6 +98,13 @@ export function Racks({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     racks.onEvent = (event, impulse) => {
       playKnock('steel', Math.min(1, impulse / 6000))
       useGameStore.getState().reportRackHit(event)
+      if (event !== 'rack-collapsed') return
+      const at = rigRef.current.vehicle?.body.translation()
+      if (!at) return
+      for (const { body } of rigRef.current.loads?.units ?? []) {
+        const { x, z } = body.translation()
+        if (Math.hypot(x - at.x, z - at.z) < WAKE_RADIUS) body.wakeUp()
+      }
     }
     system.current = racks
     return () => {
@@ -106,7 +115,7 @@ export function Racks({ rigRef }: { rigRef: RefObject<TruckRig> }) {
 
   useAfterPhysicsStep((w) => {
     const body = rigRef.current.vehicle?.body
-    if (body) system.current?.step(body, w.timestep)
+    if (body) system.current?.step(body, w.timestep, useGameStore.getState().settings.forgiving ? TRAINING_RACK_LIMITS : RACK_LIMITS)
   })
 
   useFrame(() => {

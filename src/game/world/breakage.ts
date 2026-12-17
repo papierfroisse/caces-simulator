@@ -12,6 +12,11 @@ interface Vec {
  * 2.6 m/s is a drop of 35 cm, 3.4 m/s of 60 cm, 7.7 m/s a fall from the second rack level.
  */
 export const BREAKING_SPEED = { film: 2.6, wood: 3.4, carton: 2.8 } as const
+/**
+ * Loads withstand this many times more with the training margin. A pallet then survives a drop
+ * from 75 cm, a fall from the second rack level still destroys it.
+ */
+export const TRAINING_MARGIN = 1.5
 /** Above its breaking speed by this much, everything that can come off does. */
 const TOTAL_LOSS = 5
 

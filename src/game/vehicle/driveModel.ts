@@ -60,10 +60,13 @@ export function resolveDriveCommand(input: DriveInput, speed: number): VehicleIn
   }
 }
 
+/** Slow mode also turns the wheel more slowly: a key is too coarse to line up with a pallet otherwise. */
+const CREEP_STEERING = 0.4
+
 /** Moves the steering angle (rad, positive = turn left) towards what the keys ask for. */
-export function stepSteering(angle: number, input: DriveInput, speed: number, dt: number): number {
+export function stepSteering(angle: number, input: DriveInput, speed: number, dt: number, creep = false): number {
   const target = (Number(input.left) - Number(input.right)) * steerLimit(speed) * TRUCK.maxSteerAngle
-  const maxChange = TRUCK.steerRate * dt
+  const maxChange = TRUCK.steerRate * (creep ? CREEP_STEERING : 1) * dt
   return angle + Math.min(maxChange, Math.max(-maxChange, target - angle))
 }
 

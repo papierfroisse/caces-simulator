@@ -8,7 +8,7 @@ import { box, cylinder, merge } from '../engine/geometry'
 import { playKnock } from '../engine/sounds'
 import type { TruckRig } from '../vehicle/truckRig'
 import { bodyPose } from './LoadSystem'
-import { POST_DEPTH, POST_Z, RackSystem } from './RackSystem'
+import { POST_DEPTH, POST_Z, RACK_LIMITS, RackSystem, TRAINING_RACK_LIMITS } from './RackSystem'
 import { BAY_PITCH, RACK, RACKS, slotPose, TARGET_SLOT } from './rackSpec'
 
 const { uprightWidth, uprightHeight, depth, beamHeight, beamDepth, bayWidth } = RACK
@@ -115,7 +115,7 @@ export function Racks({ rigRef }: { rigRef: RefObject<TruckRig> }) {
 
   useAfterPhysicsStep((w) => {
     const body = rigRef.current.vehicle?.body
-    if (body) system.current?.step(body, w.timestep)
+    if (body) system.current?.step(body, w.timestep, useGameStore.getState().settings.forgiving ? TRAINING_RACK_LIMITS : RACK_LIMITS)
   })
 
   useFrame(() => {

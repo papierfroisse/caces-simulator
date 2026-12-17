@@ -79,6 +79,7 @@ describe('rear steering', () => {
     const once = stepSteering(0, keys({ left: true }), 0, 0.1)
     expect(once).toBeCloseTo(TRUCK.steerRate * 0.1)
     expect(stepSteering(0.05, keys(), 0, 0.1)).toBe(0)
+    expect(stepSteering(0, keys({ left: true }), 0, 0.1, true)).toBeLessThan(once / 2)
   })
 
   it('points both rear wheels at the same turning centre', () => {

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Answer, DefectId } from '../game/exercises/inspection'
 import type { Engagement } from '../game/vehicle/engagement'
+import type { RackEvent } from '../game/world/RackSystem'
 
 export interface Settings {
   maxSpeedKmh: number
@@ -8,6 +9,8 @@ export interface Settings {
   acceleration: number
   debugPhysics: boolean
   showFps: boolean
+  /** Training margin: pallets and racks withstand more than real ones */
+  forgiving: boolean
 }
 
 /** Rounded values published by the simulation for the HUD and the truck's display. */
@@ -26,11 +29,14 @@ export interface Telemetry {
 }
 
 /** Last thing worth telling the driver about the loads or the racks. */
-export type Notice = 'in-zone' | 'target' | 'stored' | 'elsewhere' | 'goods-lost' | 'pallet-broken' | 'rack-hit' | 'rack-collapsed'
+export type Notice = 'in-zone' | 'target' | 'stored' | 'elsewhere' | 'goods-lost' | 'pallet-broken' | RackEvent
+
+/** From the lightest knock to the worst */
+const RACK_EVENTS: readonly (Notice | null)[] = ['rack-touched', 'rack-hit', 'rack-collapsed'] satisfies RackEvent[]
 
 export type Phase = 'menu' | 'inspection' | 'report' | 'driving'
-export type CameraMode = 'chase' | 'cab' | 'forks'
-const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cab', 'forks']
+export type CameraMode = 'chase' | 'cab' | 'forks' | 'top'
+const CAMERA_MODES: readonly CameraMode[] = ['chase', 'cab', 'forks', 'top']
 
 interface GameState {
   phase: Phase
@@ -71,7 +77,7 @@ interface GameState {
   startDriving: () => void
   setNotice: (notice: Notice | null) => void
   reportLoss: (palletId: string, notice: 'goods-lost' | 'pallet-broken') => void
-  reportRackHit: (notice: 'rack-hit' | 'rack-collapsed') => void
+  reportRackHit: (notice: RackEvent) => void
   reportTipOver: () => void
   restart: () => void
 }
@@ -82,6 +88,7 @@ export const DEFAULT_SETTINGS: Settings = {
   acceleration: 3,
   debugPhysics: false,
   showFps: true,
+  forgiving: true,
 }
 
 const CLEAN = { notice: null, lostLoads: [] as readonly string[], rackHits: 0, tipped: false }
@@ -131,8 +138,9 @@ export const useGameStore = create<GameState>()((set) => ({
   // One knock lasts several steps: it counts once until something else happens.
   reportRackHit: (notice) =>
     set((s) => {
-      if (s.notice === notice || s.notice === 'rack-collapsed') return s
-      return { notice, rackHits: s.rackHits + (s.notice === 'rack-hit' ? 0 : 1) }
+      const current = RACK_EVENTS.indexOf(s.notice)
+      if (current >= RACK_EVENTS.indexOf(notice)) return s
+      return { notice, rackHits: s.rackHits + (current < 0 ? 1 : 0) }
     }),
   reportTipOver: () => set({ tipped: true, keyOn: false }),
   restart: () => set((s) => ({ ...CLEAN, ...PARKED, run: s.run + 1 })),

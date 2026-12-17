@@ -231,22 +231,22 @@ export class LoadSystem {
     return { speed, at: watched.corners[index] }
   }
 
-  /** Call right after each physics step. */
-  step(dt: number) {
+  /** Call right after each physics step. `margin` multiplies what everything withstands. */
+  step(dt: number, margin = 1) {
     for (const unit of this.units) {
       if (!unit.sound) continue
       const hit = this.knock(unit, dt)
       if (!hit) continue
       if (hit.speed > 0.6) this.onKnock(hit.speed, unit.body.mass(), 'wood')
-      if (hit.speed > BREAKING_SPEED.film) this.releaseGoods(unit)
-      if (hit.speed > BREAKING_SPEED.wood) this.breakWood(unit, hit.speed, hit.at)
+      if (hit.speed > BREAKING_SPEED.film * margin) this.releaseGoods(unit)
+      if (hit.speed > BREAKING_SPEED.wood * margin) this.breakWood(unit, hit.speed / margin, hit.at)
     }
     for (const carton of this.cartons) {
       if (!carton.loose) continue
       const hit = this.knock(carton.loose, dt)
       if (!hit) continue
       if (hit.speed > 1) this.onKnock(hit.speed, carton.loose.body.mass(), 'carton')
-      if (hit.speed > BREAKING_SPEED.carton && !carton.crushed) {
+      if (hit.speed > BREAKING_SPEED.carton * margin && !carton.crushed) {
         carton.crushed = true
         carton.loose.body.collider(0).setHalfExtents({
           x: CARTON.size / 2 - 0.004,

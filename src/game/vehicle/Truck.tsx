@@ -295,7 +295,7 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     const speed = truck.currLinVel.dot(truck.bodyZAxis)
     const held = game.parkingBrake || !operational
     truck.setMovement(held ? { forward: false, backward: false, brake: true } : resolveDriveCommand(input, speed))
-    r.steerAngle = stepSteering(r.steerAngle, input, speed, dt)
+    r.steerAngle = stepSteering(r.steerAngle, input, speed, dt, game.creep)
     const roll = axleAngle(Math.asin(Math.min(1, Math.max(-1, truck.bodyXAxis.y))))
     for (const wheel of WHEELS) {
       const group = rearWheels.current[wheel.key]

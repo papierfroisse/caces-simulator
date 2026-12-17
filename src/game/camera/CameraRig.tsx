@@ -1,20 +1,42 @@
-import { useRef, type RefObject } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useEffect, useRef, type RefObject } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
 import { MathUtils, Matrix4, PerspectiveCamera, Vector3 } from 'three'
-import { useGameStore } from '../../store/useGameStore'
+import { useGameStore, type CameraMode } from '../../store/useGameStore'
 import { INSPECTION_POINTS } from '../exercises/inspection'
 import { bodyMatrix, type TruckRig } from '../vehicle/truckRig'
 import { FORKS } from '../vehicle/truckSpec'
-import { HALL } from '../world/rackSpec'
+import { HALL, HALL_HEIGHT } from '../world/rackSpec'
+import { CENTRED, direction, drag, wheel, type Look } from './look'
 
-const CHASE = { distance: 5.6, height: 3.3, lookHeight: 1.1 }
+interface View {
+  /** Direction of the view, from the front of the truck. Rad, positive = left, then positive = down */
+  yaw: number
+  pitch: number
+  /** m, to what is looked at */
+  distance: number
+  fov: number
+  /** How far the mouse may tilt the view, rad */
+  tilt: readonly [number, number]
+}
+
+const VIEWS: Record<CameraMode, View> = {
+  chase: { yaw: 0, pitch: 0.37, distance: 6, fov: 55, tilt: [-0.5, 1.1] },
+  cab: { yaw: 0, pitch: 0, distance: 0, fov: 72, tilt: [-1.2, 0.9] },
+  // From beside the mast, so that both the blades and what they enter stay in sight.
+  forks: { yaw: -0.96, pitch: 0.25, distance: 3, fov: 50, tilt: [-0.8, 1.2] },
+  top: { yaw: 0, pitch: 1.5, distance: 6, fov: 62, tilt: [-1.2, 0] },
+}
+const LOOK_HEIGHT = 1.1
+const CAB_EYE = [0, 1.78, -0.22] as const
+/** m, the view from above is centred on the forks rather than on the seat */
+const TOP_AHEAD = 1.3
+const LOOK_RESPONSE = 14
 /** 1/s, higher = the camera swings behind the truck faster */
 const YAW_RESPONSE = 4
 /** The view widens with speed to make it felt. Degrees, and m/s at which it is widest. */
-const FOV_REST = 55
 const FOV_FAST = 72
 const FOV_FULL_SPEED = 5.5
-const FOV_CAB = 72
+const FOV_CAB = VIEWS.cab.fov
 const FOV_RESPONSE = 3
 const INSPECTION_RESPONSE = 5
 /** px covered by the inspection panel: the view is centred on what is left. See .panel-inspection. */
@@ -29,12 +51,62 @@ const target = new Vector3()
 const forward = new Vector3()
 
 /**
- * Chase, cab and fork views, plus the fixed viewpoints of the inspection.
+ * Chase, cab, fork and top views that the mouse can turn, plus the fixed viewpoints of the inspection.
  * Must be mounted after the physics step so it reads the pose of the current frame.
  */
 export function CameraRig({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   const yaw = useRef<number | null>(null)
   const look = useRef(new Vector3())
+  const looks = useRef<Record<CameraMode, Look>>({ chase: CENTRED, cab: CENTRED, forks: CENTRED, top: CENTRED })
+  const shown = useRef({ ...CENTRED })
+  const lastMode = useRef<CameraMode>('chase')
+  const behind = useRef(false)
+  const canvas = useThree((s) => s.gl.domElement)
+
+  // Drag: turn. Wheel: zoom. Double click: back to the usual view. V held: look behind.
+  useEffect(() => {
+    const listeners = new AbortController()
+    const { signal } = listeners
+    const driving = () => useGameStore.getState().phase === 'driving'
+    const change = (next: (look: Look, view: View) => Look) => {
+      const { cameraMode } = useGameStore.getState()
+      looks.current[cameraMode] = next(looks.current[cameraMode], VIEWS[cameraMode])
+    }
+    const setBehind = (held: boolean) => (e: KeyboardEvent) => {
+      if (e.code === 'KeyV' && !e.ctrlKey && !e.metaKey) behind.current = held && driving()
+    }
+    canvas.addEventListener('pointerdown', (e) => canvas.setPointerCapture(e.pointerId), { signal })
+    canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (canvas.hasPointerCapture(e.pointerId) && driving())
+          change((l, view) => drag(l, e.movementX, e.movementY, view.tilt))
+      },
+      { signal },
+    )
+    canvas.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault()
+        if (driving()) change((l) => wheel(l, e.deltaY))
+      },
+      { signal, passive: false },
+    )
+    canvas.addEventListener(
+      'dblclick',
+      () => {
+        // The short way back after several turns.
+        shown.current.yaw = Math.atan2(Math.sin(shown.current.yaw), Math.cos(shown.current.yaw))
+        change(() => CENTRED)
+      },
+      { signal },
+    )
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal })
+    window.addEventListener('keydown', setBehind(true), { signal })
+    window.addEventListener('keyup', setBehind(false), { signal })
+    window.addEventListener('blur', () => (behind.current = false), { signal })
+    return () => listeners.abort()
+  }, [canvas])
 
   useFrame(({ camera, clock, size }, delta) => {
     const body = rigRef.current.vehicle?.body
@@ -71,36 +143,56 @@ export function CameraRig({ rigRef }: { rigRef: RefObject<TruckRig> }) {
       return
     }
 
+    // Turns smoothly after the mouse, then adds it to the viewpoint.
+    const ease = 1 - Math.exp(-LOOK_RESPONSE * delta)
+    const wanted = looks.current[cameraMode]
+    if (lastMode.current !== cameraMode) Object.assign(shown.current, wanted)
+    lastMode.current = cameraMode
+    shown.current.yaw += (wanted.yaw + (behind.current ? Math.PI : 0) - shown.current.yaw) * ease
+    shown.current.pitch += (wanted.pitch - shown.current.pitch) * ease
+    shown.current.zoom += (wanted.zoom - shown.current.zoom) * ease
+    const { yaw: lookYaw, pitch: lookPitch, zoom } = shown.current
+    const view = VIEWS[cameraMode]
     const bladeHeight = FORKS.loweredTop + rigRef.current.mast.lift
+
     if (cameraMode === 'cab') {
-      camera.position.copy(eye.set(0, 1.78, -0.22).applyMatrix4(truck))
       // Looks down at low forks, and follows them up.
-      camera.lookAt(target.set(0, Math.max(0.75, bladeHeight), 3).applyMatrix4(truck))
-      setFov(FOV_CAB)
+      const pitch = Math.atan2(CAB_EYE[1] - Math.max(0.75, bladeHeight), 3)
+      camera.position.copy(eye.set(...CAB_EYE).applyMatrix4(truck))
+      target.set(...direction(lookYaw, pitch + lookPitch)).add(eye.set(...CAB_EYE))
+      camera.lookAt(target.applyMatrix4(truck))
+      setFov(FOV_CAB * MathUtils.clamp(zoom, 0.5, 1.2))
       return
     }
 
     if (cameraMode === 'forks') {
-      camera.position.copy(eye.set(2.5, bladeHeight + 0.75, 2.9).applyMatrix4(truck))
-      camera.lookAt(target.set(0, bladeHeight + 0.15, 1.8).applyMatrix4(truck))
-      setFov(50)
-      return
+      target.set(0, bladeHeight + 0.15, 1.8)
+      eye.set(...direction(view.yaw + lookYaw, view.pitch + lookPitch)).multiplyScalar(-view.distance * zoom).add(target)
+      target.applyMatrix4(truck)
+      eye.applyMatrix4(truck)
+    } else {
+      forward.setFromMatrixColumn(truck, 2)
+      const truckYaw = Math.atan2(forward.x, forward.z)
+      yaw.current ??= truckYaw
+      const diff = Math.atan2(Math.sin(truckYaw - yaw.current), Math.cos(truckYaw - yaw.current))
+      yaw.current += diff * (1 - Math.exp(-YAW_RESPONSE * delta))
+      const ahead = cameraMode === 'top' ? TOP_AHEAD : 0
+      target.set(x + forward.x * ahead, y + LOOK_HEIGHT, z + forward.z * ahead)
+      eye
+        .set(...direction(yaw.current + view.yaw + lookYaw, view.pitch + lookPitch))
+        .multiplyScalar(-view.distance * zoom)
+        .add(target)
     }
-
-    forward.setFromMatrixColumn(truck, 2)
-    const targetYaw = Math.atan2(forward.x, forward.z)
-    yaw.current ??= targetYaw
-    const diff = Math.atan2(Math.sin(targetYaw - yaw.current), Math.cos(targetYaw - yaw.current))
-    yaw.current += diff * (1 - Math.exp(-YAW_RESPONSE * delta))
     camera.position.set(
-      insideHall(x - Math.sin(yaw.current) * CHASE.distance, HALL.width),
-      y + CHASE.height,
-      insideHall(z - Math.cos(yaw.current) * CHASE.distance, HALL.length),
+      insideHall(eye.x, HALL.width),
+      MathUtils.clamp(eye.y, 0.25, HALL_HEIGHT - 0.9),
+      insideHall(eye.z, HALL.length),
     )
-    camera.lookAt(x, y + CHASE.lookHeight, z)
+    camera.lookAt(target)
+    if (cameraMode !== 'chase') return setFov(view.fov)
     const velocity = body.linvel()
     const ratio = Math.min(1, Math.hypot(velocity.x, velocity.z) / FOV_FULL_SPEED)
-    setFov(MathUtils.lerp(FOV_REST, FOV_FAST, ratio))
+    setFov(MathUtils.lerp(view.fov, FOV_FAST, ratio))
   })
 
   return null

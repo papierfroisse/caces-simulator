@@ -18,6 +18,9 @@ const BEAM_MASS = 22
  * a knock worth reporting, a post bent for good, and a post torn off (1.5 m/s lost at once).
  */
 export const RACK_LIMITS = { knock: 600, bend: 1700, collapse: 6400 } as const
+/** With the training margin: bends from about 6 km/h, gives way from about 13 km/h. */
+export const TRAINING_RACK_LIMITS: RackLimits = { knock: 1500, bend: 7000, collapse: 16000 }
+type RackLimits = Record<keyof typeof RACK_LIMITS, number>
 const SHOCK_TIME = 0.15
 
 interface Part {
@@ -36,7 +39,8 @@ export interface RackBeam extends Part {
   bay: number
 }
 
-export type RackEvent = 'rack-hit' | 'rack-collapsed'
+/** A light touch, a post bent for good, a frame or beam torn off */
+export type RackEvent = 'rack-touched' | 'rack-hit' | 'rack-collapsed'
 
 const inverse = new Matrix4()
 const point = new Vector3()
@@ -107,7 +111,7 @@ export class RackSystem {
   }
 
   /** Call after each physics step with the truck's body. */
-  step(truck: RapierRigidBody, dt: number) {
+  step(truck: RapierRigidBody, dt: number, limits: RackLimits = RACK_LIMITS) {
     for (const part of this.parts.values()) part.shock *= Math.exp(-dt / SHOCK_TIME)
     for (let i = 0; i < truck.numColliders(); i++) {
       const collider = truck.collider(i)
@@ -120,14 +124,15 @@ export class RackSystem {
           const sideways = Math.hypot(normal.x, normal.z)
           for (let c = 0; c < manifold.numContacts(); c++) part.shock += manifold.contactImpulse(c) * sideways
         })
-        if (part.shock < RACK_LIMITS.knock) return
+        if (part.shock < limits.knock) return
         const { shock } = part
-        if (shock > RACK_LIMITS.collapse) {
+        if (shock > limits.collapse) {
           this.collapse(part)
           this.onEvent('rack-collapsed', shock)
           return
         }
-        if (shock > RACK_LIMITS.bend && 'bent' in part) {
+        if (shock <= limits.bend) return this.onEvent('rack-touched', shock)
+        if ('bent' in part) {
           point.copy(truck.translation() as Vector3).applyMatrix4(bodyPose(part.body, inverse).invert())
           part.bent[point.z < 0 ? 0 : 1] = true
         }

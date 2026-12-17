@@ -8,6 +8,7 @@ import { playKnock } from '../engine/sounds'
 import { cardboardTexture, woodTexture } from '../engine/textures'
 import type { TruckRig } from '../vehicle/truckRig'
 import { bodyPose, CRUSHED_HEIGHT, LoadSystem } from './LoadSystem'
+import { TRAINING_MARGIN } from './breakage'
 import { CARTON, goodsHeight, PALLET, PALLETS, WOOD_PIECES } from './palletSpec'
 
 const wood = new MeshStandardMaterial({ map: woodTexture(), roughness: 0.9 })
@@ -92,7 +93,7 @@ export function Loads({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     }
   }, [])
 
-  useAfterPhysicsStep((w) => system.current?.step(w.timestep))
+  useAfterPhysicsStep((w) => system.current?.step(w.timestep, useGameStore.getState().settings.forgiving ? TRAINING_MARGIN : 1))
 
   useFrame(() => {
     const loads = system.current

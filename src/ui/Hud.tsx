@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useGameStore, type Notice } from '../store/useGameStore'
 
 const decimal = (value: number, digits: number) => value.toFixed(digits).replace('.', ',')
@@ -5,7 +6,7 @@ const decimal = (value: number, digits: number) => value.toFixed(digits).replace
 /** INRS ED 766 § 3.5: travel with the forks about 15 cm above the floor. */
 const TRAVEL_HEIGHT_CM = 15
 const TRAVEL_HEIGHT_TOLERANCE_CM = 10
-const CAMERA_LABELS = { chase: 'poursuite', cab: 'cabine', forks: 'fourches' }
+const CAMERA_LABELS = { chase: 'poursuite', cab: 'cabine', forks: 'fourches', top: 'dessus' }
 
 type Advice = { text: string; tone: 'info' | 'warning' | 'success' }
 
@@ -16,15 +17,18 @@ const NOTICES: Record<Notice, Advice> = {
   elsewhere: { text: 'Palette posée hors des emplacements', tone: 'info' },
   'goods-lost': { text: 'Chargement tombé : arrête-toi et balise la zone', tone: 'warning' },
   'pallet-broken': { text: 'Palette cassée : arrête-toi et balise la zone', tone: 'warning' },
+  'rack-touched': { text: 'Choc léger dans le palettier : rien de cassé, recule doucement', tone: 'info' },
   'rack-hit': { text: 'Choc dans le palettier : arrête-toi et signale-le, il peut s’effondrer', tone: 'warning' },
   'rack-collapsed': { text: 'Palettier effondré : reste dans le chariot, puis fais évacuer la zone', tone: 'warning' },
 }
+
+const TOUCH_NOTICE_MS = 4000
 
 /** Most urgent thing the driver should know right now. */
 function useAdvice(): Advice | null {
   const { telemetry: t, keyOn, parkingBrake, seatBelt, notice } = useGameStore()
   const moving = Math.abs(t.speedKmh) > 2
-  if (notice && NOTICES[notice].tone === 'warning') return NOTICES[notice]
+  if (notice && (notice === 'rack-touched' || NOTICES[notice].tone === 'warning')) return NOTICES[notice]
   if (!seatBelt) return { text: 'Boucle ta ceinture (B)', tone: moving ? 'warning' : 'info' }
   if (!keyOn) return { text: 'Mets le contact (K)', tone: 'info' }
   if (parkingBrake) return { text: 'Desserre le frein de parc (P)', tone: 'info' }
@@ -67,6 +71,13 @@ export function Hud() {
   const { telemetry: t, keyOn, parkingBrake, seatBelt, cameraMode } = useGameStore()
   const advice = useAdvice()
   const tipped = useGameStore((s) => s.tipped)
+  const notice = useGameStore((s) => s.notice)
+  const setNotice = useGameStore((s) => s.setNotice)
+  useEffect(() => {
+    if (notice !== 'rack-touched') return
+    const timer = setTimeout(() => setNotice(null), TOUCH_NOTICE_MS)
+    return () => clearTimeout(timer)
+  }, [notice, setNotice])
   const creep = useGameStore((s) => s.creep)
   return (
     <>
@@ -105,6 +116,9 @@ export function Hud() {
         </p>
         <p>
           <b>R F</b> lever, descendre · <b>T G</b> incliner arrière, avant
+        </p>
+        <p>
+          <b>Souris</b> cliquer-glisser pour tourner la vue · <b>Molette</b> zoom · <b>V</b> regarder derrière
         </p>
         <p>
           <b>C</b> vue : {CAMERA_LABELS[cameraMode]} · <b>F2</b> réglages · <b>⌫</b> recommencer

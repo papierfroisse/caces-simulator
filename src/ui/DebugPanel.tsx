@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Leva, useControls } from 'leva'
 import { DEFAULT_SETTINGS, useGameStore } from '../store/useGameStore'
 
@@ -24,6 +25,16 @@ export function DebugPanel() {
       onChange: (acceleration: number) => update({ acceleration }),
     },
   })
+  const [, setMargin] = useControls('Casse', () => ({
+    forgiving: {
+      label: 'Marge d’entraînement',
+      value: DEFAULT_SETTINGS.forgiving,
+      onChange: (forgiving: boolean) => update({ forgiving }),
+    },
+  }))
+  // Also set from the menu
+  const forgiving = useGameStore((s) => s.settings.forgiving)
+  useEffect(() => setMargin({ forgiving }), [forgiving, setMargin])
   useControls('Debug', {
     debugPhysics: {
       label: 'Debug physique',

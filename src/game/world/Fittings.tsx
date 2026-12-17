@@ -1,18 +1,24 @@
 import { useMemo } from 'react'
 import { box, cylinder, merge } from '../engine/geometry'
 import { signTexture } from '../engine/textures'
-import { HALL, HALL_HEIGHT } from './rackSpec'
+import { AISLES, aisleX, DOCKS, HALL, HALL_HEIGHT, SCHOOL, ZONES } from './layout'
+import { BAY_PITCH } from './rackSpec'
 
-/** Rows of high-bay lights, above the main lane and the aisle */
-const LIGHT_ROWS = [-12.65, -4.2, 4.2, 12.65]
-const LIGHT_PITCH = 6
+/** Lights hang over the aisles, and over the training strip */
+const LIGHT_ROWS = [SCHOOL.x, ...Array.from({ length: AISLES.count }, (_, i) => aisleX(i))]
+const LIGHT_PITCH = 8
 const TRUSS_PITCH = 10
+/** Edges of an aisle, from its middle */
+const LANE_EDGE = 1.85
+const ROW_LENGTH = AISLES.bays * BAY_PITCH
+const ROW_END = ROW_LENGTH / 2
 
-/** Painted edges of the aisle and of the area in front of rack A. */
+/** Painted edges of the aisles and of the area in front of the training rack. */
 const LINES: { x: number; z: number; width: number; length: number }[] = [
-  { x: 10.8, z: -6, width: 0.1, length: 13 },
-  { x: 14.5, z: -6, width: 0.1, length: 13 },
-  { x: 0, z: 11.6, width: 11, length: 0.1 },
+  ...Array.from({ length: AISLES.count }, (_, i) =>
+    [-1, 1].map((s) => ({ x: aisleX(i) + s * LANE_EDGE, z: AISLES.centreZ, width: 0.1, length: ROW_LENGTH })),
+  ).flat(),
+  { x: SCHOOL.x, z: 11.6, width: 11, length: 0.1 },
 ]
 
 interface SignConfig {
@@ -22,11 +28,32 @@ interface SignConfig {
   position: readonly [number, number, number]
 }
 
+const BLUE = '#1f5fa8'
 const SIGNS: readonly SignConfig[] = [
-  { title: 'ALLÉE 1', subtitle: 'Palettiers B et C', color: '#1f5fa8', position: [12.65, 5.3, -10] },
-  { title: 'ALLÉE 1', subtitle: 'Palettiers B et C', color: '#1f5fa8', position: [12.65, 5.3, -2] },
-  { title: 'KLAXONNER', subtitle: 'à chaque croisement', color: '#b3261e', position: [6, 5.3, -2] },
-  { title: 'PALETTIER A', subtitle: 'Niveaux 0 à 2', color: '#1f5fa8', position: [0, 5.6, 13.4] },
+  ...Array.from({ length: AISLES.count }, (_, i) =>
+    [-1, 1].map((end): SignConfig => ({
+      title: `ALLÉE ${i + 1}`,
+      subtitle: 'Picking sol et niv. 1, réserve au-dessus',
+      color: BLUE,
+      position: [aisleX(i), 5, AISLES.centreZ + end * (ROW_END + 0.6)],
+    })),
+  ).flat(),
+  ...ZONES.map(({ title, subtitle, color, x, z, length }): SignConfig => ({ title, subtitle, color, position: [x, 4.6, z - length / 2] })),
+  ...DOCKS.map(({ x, trailer }, i): SignConfig => ({
+    title: `QUAI ${i + 1}`,
+    subtitle: trailer ? 'Camion à quai' : 'Fermé',
+    color: trailer ? '#2e7d32' : '#5b6672',
+    position: [x, 3.9, -HALL.length / 2 + 0.3],
+  })),
+  ...[aisleX(0), aisleX(10), aisleX(19)].flatMap((x) =>
+    [-1, 1].map((end): SignConfig => ({
+      title: 'KLAXONNER',
+      subtitle: 'à chaque croisement',
+      color: '#b3261e',
+      position: [x - AISLES.pitch / 2, 4.2, AISLES.centreZ + end * (ROW_END + 1.2)],
+    })),
+  ),
+  { title: 'EXERCICE', subtitle: 'Niveaux 0 à 4', color: BLUE, position: [SCHOOL.x, 7.6, 13.4] },
 ]
 const SIGN = { width: 2.4, height: 0.75 }
 

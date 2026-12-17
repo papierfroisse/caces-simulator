@@ -13,8 +13,9 @@ export default function App() {
   const run = useGameStore((s) => s.run)
   return (
     <>
-      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 48, near: 0.05, far: 150, position: [3, 2, -4] }}>
+      <Canvas shadows="percentage" dpr={[1, 2]} camera={{ fov: 48, near: 0.05, far: 220, position: [3, 2, -4] }}>
         <color attach="background" args={['#cfd6dc']} />
+        <fog attach="fog" args={['#c3cacf', 45, 210]} />
         <Suspense fallback={null}>
           <GameScene key={run} />
         </Suspense>

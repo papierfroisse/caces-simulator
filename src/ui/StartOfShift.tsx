@@ -14,7 +14,8 @@ export function Menu() {
       <button className="primary" onClick={() => startInspection(drawDefects())}>
         Prise de poste
       </button>
-      <button onClick={startDriving}>Conduire directement</button>
+      <button onClick={() => startDriving('warehouse')}>Conduire dans l’entrepôt</button>
+      <button onClick={() => startDriving('school')}>Exercice : ranger une palette en hauteur</button>
       <label className="option">
         <input type="checkbox" checked={forgiving} onChange={(e) => update({ forgiving: e.target.checked })} />
         Marge d’entraînement : les petits chocs ne cassent rien
@@ -98,7 +99,7 @@ export function InspectionReport() {
           ? 'Ce chariot n’avait aucun défaut : tu peux l’utiliser.'
           : 'Un chariot avec un défaut de sécurité ne s’utilise pas : préviens ton responsable et note-le dans le carnet d’entretien. On te donne un autre chariot.'}
       </p>
-      <button className="primary" onClick={startDriving}>
+      <button className="primary" onClick={() => startDriving()}>
         {report.truckUsable ? 'Prendre le volant' : 'Prendre le volant de l’autre chariot'}
       </button>
       <button onClick={() => startInspection(drawDefects())}>Refaire une prise de poste</button>

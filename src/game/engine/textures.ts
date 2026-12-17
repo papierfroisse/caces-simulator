@@ -135,7 +135,8 @@ export const ratingDecalTexture = () =>
 
 /** Hanging warehouse sign: one large word and a smaller line. */
 export const signTexture = (title: string, subtitle: string, color: string) =>
-  paint(1024, 320, (c) => {
+  paint(512, 160, (c) => {
+    c.scale(0.5, 0.5)
     c.fillStyle = color
     c.fillRect(0, 0, 1024, 320)
     c.strokeStyle = '#ffffff'
@@ -147,4 +148,14 @@ export const signTexture = (title: string, subtitle: string, color: string) =>
     c.fillText(title, 512, 170, 940)
     c.font = '58px Arial'
     c.fillText(subtitle, 512, 256, 940)
+  })
+
+/** Rack post, one 10 cm pitch: two slots on blue paint. */
+export const postTexture = () =>
+  paint(64, 64, (c) => {
+    c.fillStyle = '#1f4f8f'
+    c.fillRect(0, 0, 64, 64)
+    c.fillStyle = '#0c1522'
+    c.fillRect(13, 18, 7, 26)
+    c.fillRect(44, 18, 7, 26)
   })

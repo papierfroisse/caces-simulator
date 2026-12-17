@@ -8,6 +8,7 @@ import { useKeyboardInput } from '../input/keyboard'
 import { useStationKeys } from '../input/useStationKeys'
 import { Truck } from '../vehicle/Truck'
 import { createTruckRig, type TruckRig } from '../vehicle/truckRig'
+import { START } from '../world/layout'
 import { Lighting } from '../world/Lighting'
 import { Loads } from '../world/Loads'
 import { Racks } from '../world/Racks'
@@ -31,7 +32,7 @@ export function GameScene() {
 
   // Lets automated checks read the simulation, in development only.
   useEffect(() => {
-    if (import.meta.env.DEV) Object.assign(window, { __caces: { rig: rigRef, store: useGameStore, three: getThree } })
+    if (import.meta.env.DEV) Object.assign(window, { __caces: { rig: rigRef, store: useGameStore, three: getThree, start: START } })
   }, [getThree])
 
   return (

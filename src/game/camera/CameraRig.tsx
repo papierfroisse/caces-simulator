@@ -5,7 +5,7 @@ import { useGameStore, type CameraMode } from '../../store/useGameStore'
 import { INSPECTION_POINTS } from '../exercises/inspection'
 import { bodyMatrix, type TruckRig } from '../vehicle/truckRig'
 import { FORKS } from '../vehicle/truckSpec'
-import { HALL, HALL_HEIGHT } from '../world/rackSpec'
+import { HALL, HALL_HEIGHT } from '../world/layout'
 import { CENTRED, direction, drag, wheel, type Look } from './look'
 
 interface View {

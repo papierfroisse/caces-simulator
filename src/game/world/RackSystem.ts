@@ -10,7 +10,7 @@ export const POST_Z = depth / 2 - POST_DEPTH / 2
 const BEAM_Z = depth / 2 - beamDepth / 2
 const FRICTION = 0.4
 /** kg, usual steel sections */
-const FRAME_MASS = 60
+const FRAME_MASS = 95
 const BEAM_MASS = 22
 
 /**
@@ -37,6 +37,8 @@ export interface RackFrame extends Part {
 export interface RackBeam extends Part {
   rack: RackConfig
   bay: number
+  /** Rank among the beams of its rack */
+  slot: number
 }
 
 /** A light touch, a post bent for good, a frame or beam torn off */
@@ -50,7 +52,11 @@ export class RackSystem {
   readonly frames: RackFrame[] = []
   readonly beams: RackBeam[] = []
   onEvent: (event: RackEvent, impulse: number) => void = () => {}
+  /** Bent or fallen parts */
+  readonly damaged = new Set<RackFrame | RackBeam>()
   private readonly parts = new Map<number, RackFrame | RackBeam>()
+  /** Parts knocked a moment ago */
+  private readonly shaken = new Set<Part>()
   private readonly world: RapierContext['world']
   private readonly dynamic: number
 
@@ -77,12 +83,13 @@ export class RackSystem {
           solid(body, [uprightWidth / 2, uprightHeight / 2, POST_DEPTH / 2], [0, uprightHeight / 2, side * POST_Z], FRAME_MASS / 2)
         this.add(this.frames, { rack, index, body, shock: 0, fallen: false, bent: [false, false] })
       }
+      let slot = 0
       for (let bay = 0; bay < rack.bays; bay++)
         for (const height of levels.slice(1))
           for (const side of [-1, 1]) {
             const body = place(rack, bayX(rack, bay), height - beamHeight / 2, side * BEAM_Z)
             solid(body, [bayWidth / 2 - 0.004, beamHeight / 2, beamDepth / 2], [0, 0, 0], BEAM_MASS)
-            this.add(this.beams, { rack, bay, body, shock: 0, fallen: false })
+            this.add(this.beams, { rack, bay, slot: slot++, body, shock: 0, fallen: false })
           }
     }
   }
@@ -97,8 +104,9 @@ export class RackSystem {
       if (this.world.getRigidBody(body.handle)) this.world.removeRigidBody(body)
   }
 
-  private release(part: Part) {
+  private release(part: RackFrame | RackBeam) {
     if (part.fallen) return
+    this.damaged.add(part)
     part.fallen = true
     part.body.setBodyType(this.dynamic, true)
   }
@@ -112,12 +120,16 @@ export class RackSystem {
 
   /** Call after each physics step with the truck's body. */
   step(truck: RapierRigidBody, dt: number, limits: RackLimits = RACK_LIMITS) {
-    for (const part of this.parts.values()) part.shock *= Math.exp(-dt / SHOCK_TIME)
+    for (const part of this.shaken) {
+      part.shock *= Math.exp(-dt / SHOCK_TIME)
+      if (part.shock < 1) this.shaken.delete(part)
+    }
     for (let i = 0; i < truck.numColliders(); i++) {
       const collider = truck.collider(i)
       this.world.contactPairsWith(collider, (other) => {
         const part = this.parts.get(other.parent()?.handle ?? -1)
         if (!part || part.fallen) return
+        this.shaken.add(part)
         this.world.contactPair(collider, other, (manifold) => {
           // Forks resting on a beam push it down: that is its job, not a knock.
           const normal = manifold.normal()
@@ -135,6 +147,7 @@ export class RackSystem {
         if ('bent' in part) {
           point.copy(truck.translation() as Vector3).applyMatrix4(bodyPose(part.body, inverse).invert())
           part.bent[point.z < 0 ? 0 : 1] = true
+          this.damaged.add(part)
         }
         this.onEvent('rack-hit', shock)
       })

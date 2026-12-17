@@ -8,6 +8,7 @@ import { GROUPS } from '../engine/collisionGroups'
 import { MAX_STEP } from '../engine/clock'
 import { IDLE_INPUT, readDriveInput } from '../input/keyboard'
 import type { PalletUnit } from '../world/LoadSystem'
+import { START } from '../world/layout'
 import { DROP_ZONE } from '../world/palletSpec'
 import { aboveSlot, slotPose, storedLevel, TARGET_SLOT } from '../world/rackSpec'
 import { canLift, drainBattery } from './batteryModel'
@@ -19,7 +20,6 @@ import { TruckModel, WheelModel } from './model/TruckModel'
 import { bodyMatrix, forkMatrix, type TruckRig } from './truckRig'
 import { FORKS, MAST, TRUCK } from './truckSpec'
 
-const START_POSITION: [number, number, number] = [0, 0, -8]
 const GRAVITY = 9.81
 /** Slow mode for the last metre before a rack. */
 const CREEP = { speedKmh: 3, acceleration: 0.8 }
@@ -159,6 +159,7 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   )
 
   const [run] = useState(() => useGameStore.getState().run)
+  const [start] = useState(() => START[useGameStore.getState().place])
 
   const rearWheels = useRef<Record<string, Group | null>>({})
   const blades = useRef<(RapierCollider | null)[]>([])
@@ -411,7 +412,7 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     <EcctrlVehicle
       ref={(handle) => void (rigRef.current.vehicle = handle)}
       carConfig={carConfig}
-      position={START_POSITION}
+      position={start}
       canSleep={false}
     >
       <CuboidCollider
@@ -482,7 +483,7 @@ export function Truck({ rigRef }: { rigRef: RefObject<TruckRig> }) {
         </ShapeCastWheel>
       ))}
     </EcctrlVehicle>
-      <RigidBody ref={surface} type="kinematicPosition" colliders={false} position={[0, FORKS.loweredTop, START_POSITION[2] + FORKS.faceZ]}>
+      <RigidBody ref={surface} type="kinematicPosition" colliders={false} position={[start[0], FORKS.loweredTop, start[2] + FORKS.faceZ]}>
         {BLADE_OFFSETS.map((offset) => (
           <CuboidCollider
             key={offset.x}

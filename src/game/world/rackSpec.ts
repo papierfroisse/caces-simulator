@@ -1,8 +1,8 @@
-export const HALL = { width: 40, length: 60 } as const
-export const HALL_HEIGHT = 8
+import { AISLES, aisleX, RACK_OFFSET, SCHOOL } from './layout'
 
 /**
- * Pallet racking. Each bay takes 3 Euro pallets side by side, on the floor and on two beam levels.
+ * Pallet racking. Each bay takes 3 Euro pallets side by side, on the floor and on four beam levels: picking
+ * on the floor and on the first beams, reserve above.
  * Rack frame: origin on the floor at the centre, bays along X, depth along Z. Generic dimensions.
  */
 export const RACK = {
@@ -12,9 +12,9 @@ export const RACK = {
   depth: 1,
   beamHeight: 0.11,
   beamDepth: 0.05,
-  uprightHeight: 4.1,
+  uprightHeight: 6.9,
   /** Height of the surface that carries the pallets, floor first. */
-  levels: [0, 1.5, 3],
+  levels: [0, 1.5, 3, 4.5, 6],
   placesPerBay: 3,
 } as const
 
@@ -26,11 +26,19 @@ export interface RackConfig {
   bays: number
 }
 
-/** One rack facing the start, then two facing each other across a 4.2 m aisle. */
+/** The training rack, facing its starting point, then both sides of each aisle: 1L, 1R, 2L... */
 export const RACKS: readonly RackConfig[] = [
-  { id: 'A', position: [0, 12.5], quarterTurns: 0, bays: 3 },
-  { id: 'B', position: [10, -6], quarterTurns: 1, bays: 2 },
-  { id: 'C', position: [15.3, -6], quarterTurns: 1, bays: 2 },
+  { id: 'E', position: [SCHOOL.x, 12.5], quarterTurns: 0, bays: 3 },
+  ...Array.from({ length: AISLES.count * 2 }, (_, i): RackConfig => {
+    const aisle = Math.floor(i / 2)
+    const side = i % 2 === 0 ? 1 : -1
+    return {
+      id: `${aisle + 1}${side > 0 ? 'L' : 'R'}`,
+      position: [aisleX(aisle) + side * RACK_OFFSET, AISLES.centreZ],
+      quarterTurns: 1,
+      bays: AISLES.bays,
+    }
+  }),
 ]
 
 export const BAY_PITCH = RACK.bayWidth + RACK.uprightWidth

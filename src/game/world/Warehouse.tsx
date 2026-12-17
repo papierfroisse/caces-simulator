@@ -2,51 +2,48 @@ import { useMemo } from 'react'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import { useGameStore } from '../../store/useGameStore'
 import { GROUPS } from '../engine/collisionGroups'
-import { box, merge } from '../engine/geometry'
 import { concreteTexture } from '../engine/textures'
 import { Fittings } from './Fittings'
-import { DROP_ZONE, PALLETS } from './palletSpec'
-import { HALL, HALL_HEIGHT, storedLevel } from './rackSpec'
+import { FloorMarking } from './FloorMarking'
+import { DOCKS, HALL, HALL_HEIGHT, START } from './layout'
+import { DROP_ZONE, TRAINING_PALLETS } from './palletSpec'
+import { Docks } from './Docks'
+import { ProcessZones } from './ProcessZones'
 
 const { width: WIDTH, length: LENGTH } = HALL
-const WALL_HEIGHT = HALL_HEIGHT
 const WALL_THICKNESS = 0.4
+const DOOR = { width: 2.6, height: 2.8 } as const
+const SOUTH = -LENGTH / 2
 
-const WALLS: { position: [number, number, number]; size: [number, number, number] }[] = [
-  { position: [0, WALL_HEIGHT / 2, LENGTH / 2], size: [WIDTH, WALL_HEIGHT, WALL_THICKNESS] },
-  { position: [0, WALL_HEIGHT / 2, -LENGTH / 2], size: [WIDTH, WALL_HEIGHT, WALL_THICKNESS] },
-  { position: [WIDTH / 2, WALL_HEIGHT / 2, 0], size: [WALL_THICKNESS, WALL_HEIGHT, LENGTH] },
-  { position: [-WIDTH / 2, WALL_HEIGHT / 2, 0], size: [WALL_THICKNESS, WALL_HEIGHT, LENGTH] },
+interface Panel {
+  position: [number, number, number]
+  size: [number, number, number]
+}
+
+/** South wall, with an opening in front of each trailer. */
+function dockWall(): Panel[] {
+  const openings = DOCKS.filter((d) => d.trailer).map(({ x }) => x).sort((a, b) => a - b)
+  const z = SOUTH - WALL_THICKNESS / 2
+  const edges = [-WIDTH / 2, ...openings.flatMap((x) => [x - DOOR.width / 2, x + DOOR.width / 2]), WIDTH / 2]
+  const above = HALL_HEIGHT - DOOR.height
+  return [
+    ...Array.from({ length: edges.length / 2 }, (_, i): Panel => {
+      const [from, to] = [edges[i * 2], edges[i * 2 + 1]]
+      return { position: [(from + to) / 2, HALL_HEIGHT / 2, z], size: [to - from, HALL_HEIGHT, WALL_THICKNESS] }
+    }),
+    ...openings.map((x): Panel => ({ position: [x, DOOR.height + above / 2, z], size: [DOOR.width, above, WALL_THICKNESS] })),
+  ]
+}
+
+const WALLS: Panel[] = [
+  { position: [0, HALL_HEIGHT / 2, LENGTH / 2], size: [WIDTH, HALL_HEIGHT, WALL_THICKNESS] },
+  { position: [WIDTH / 2, HALL_HEIGHT / 2, 0], size: [WALL_THICKNESS, HALL_HEIGHT, LENGTH] },
+  { position: [-WIDTH / 2, HALL_HEIGHT / 2, 0], size: [WALL_THICKNESS, HALL_HEIGHT, LENGTH] },
+  ...dockWall(),
 ]
 
 /** Side of one concrete slab, m */
 const SLAB = 4
-
-interface MarkingProps {
-  x: number
-  z: number
-  width: number
-  length: number
-  color: string
-}
-
-/** Painted outline on the floor. */
-function FloorMarking({ x, z, width, length, color }: MarkingProps) {
-  const geometry = useMemo(() => {
-    const line = 0.08
-    return merge([
-      box([width + line, 0.002, line], [0, 0, length / 2]),
-      box([width + line, 0.002, line], [0, 0, -length / 2]),
-      box([line, 0.002, length], [width / 2, 0, 0]),
-      box([line, 0.002, length], [-width / 2, 0, 0]),
-    ])
-  }, [width, length])
-  return (
-    <mesh geometry={geometry} position={[x, 0.002, z]} receiveShadow>
-      <meshStandardMaterial color={color} roughness={0.7} />
-    </mesh>
-  )
-}
 
 const PUDDLES = [
   [0, 0, 0.24],
@@ -58,11 +55,12 @@ const PUDDLES = [
 /** Oil leak under the parked truck, when the inspection calls for one. */
 function OilStain() {
   const visible = useGameStore((s) => s.defects.includes('oil-stain'))
+  const [x, , z] = START[useGameStore((s) => s.place)]
   if (!visible) return null
   return (
-    <group position={[0.5, 0.003, -8.05]} rotation-x={-Math.PI / 2}>
-      {PUDDLES.map(([x, y, r], i) => (
-        <mesh key={r} position={[x, y, i * 0.0005]} scale={[1.25, 1, 1]} receiveShadow>
+    <group position={[x + 0.5, 0.003, z - 0.05]} rotation-x={-Math.PI / 2}>
+      {PUDDLES.map(([px, py, r], i) => (
+        <mesh key={r} position={[px, py, i * 0.0005]} scale={[1.25, 1, 1]} receiveShadow>
           <circleGeometry args={[r, 32]} />
           <meshPhysicalMaterial color="#0b0906" roughness={0.06} clearcoat={1} />
         </mesh>
@@ -101,7 +99,7 @@ export function Warehouse() {
           </group>
         ))}
       </RigidBody>
-      {PALLETS.filter(({ position }) => storedLevel(...position) === null).map(({ id, position: [x, , z], rotationY }) => {
+      {TRAINING_PALLETS.map(({ id, position: [x, , z], rotationY }) => {
         const turned = Math.abs(Math.sin(rotationY)) > 0.5
         return (
           <FloorMarking
@@ -121,6 +119,8 @@ export function Warehouse() {
         length={DROP_ZONE.length}
         color="#2f9e57"
       />
+      <Docks />
+      <ProcessZones />
       <Fittings />
       <OilStain />
     </>

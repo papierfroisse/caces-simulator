@@ -23,8 +23,8 @@ const place = <T extends BufferGeometry>(g: T, [x, y, z]: V3, [rx, ry, rz]: V3 =
 
 export const box = (size: V3, at: V3, rotation?: V3) => place(new BoxGeometry(...size), at, rotation)
 
-export const roundedBox = (size: V3, radius: number, at: V3, rotation?: V3) =>
-  place(new RoundedBoxGeometry(...size, 3, radius), at, rotation)
+export const roundedBox = (size: V3, radius: number, at: V3, rotation?: V3, segments = 3) =>
+  place(new RoundedBoxGeometry(...size, segments, radius), at, rotation)
 
 /** Cylinder along Y unless rotated. */
 export const cylinder = (radius: number, length: number, at: V3, rotation?: V3, segments = 20) =>

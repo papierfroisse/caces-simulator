@@ -1,27 +1,36 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody, useAfterPhysicsStep, useRapier } from '@react-three/rapier'
-import { Matrix4, MeshStandardMaterial, type InstancedMesh } from 'three'
+import { InstancedMesh, Matrix4, MeshStandardMaterial, type BufferGeometry, type Group, type Material } from 'three'
 import { useGameStore } from '../../store/useGameStore'
 import { GROUPS } from '../engine/collisionGroups'
 import { box, cylinder, merge } from '../engine/geometry'
 import { playKnock } from '../engine/sounds'
+import { postTexture } from '../engine/textures'
 import type { TruckRig } from '../vehicle/truckRig'
 import { bodyPose } from './LoadSystem'
-import { POST_DEPTH, POST_Z, RACK_LIMITS, RackSystem, TRAINING_RACK_LIMITS } from './RackSystem'
-import { BAY_PITCH, RACK, RACKS, slotPose, TARGET_SLOT } from './rackSpec'
+import { POST_DEPTH, POST_Z, RACK_LIMITS, RackSystem, TRAINING_RACK_LIMITS, type RackBeam, type RackFrame } from './RackSystem'
+import { BAY_PITCH, RACK, RACKS, slotPose, TARGET_SLOT, toWorld } from './rackSpec'
 
 const { uprightWidth, uprightHeight, depth, beamHeight, beamDepth, bayWidth } = RACK
 
 const blue = new MeshStandardMaterial({ color: '#1f4f8f', roughness: 0.5, metalness: 0.3 })
+const punchedBlue = new MeshStandardMaterial({ map: postTexture(), roughness: 0.5, metalness: 0.3 })
 const orange = new MeshStandardMaterial({ color: '#e8762c', roughness: 0.5, metalness: 0.2 })
 const galvanised = new MeshStandardMaterial({ color: '#9ba1a6', roughness: 0.45, metalness: 0.7 })
 const yellow = new MeshStandardMaterial({ color: '#e8b413', roughness: 0.6 })
 const green = new MeshStandardMaterial({ color: '#2f9e57', emissive: '#1d8a45', emissiveIntensity: 0.6, roughness: 0.6 })
 
+/** Repeats the picture of the slots every 10 cm. The other parts only use its plain corner. */
+function punched(geometry: BufferGeometry) {
+  const uv = geometry.getAttribute('uv')
+  for (let i = 0; i < uv.count; i++) uv.setY(i, (uv.getY(i) * uprightHeight) / 0.1)
+  return geometry
+}
+
 /** Open channel with two rows of punched slots, and its foot plate. */
 const postGeometry = merge([
-  box([uprightWidth, uprightHeight, 0.006], [0, uprightHeight / 2, POST_DEPTH / 2 - 0.003]),
+  punched(box([uprightWidth, uprightHeight, 0.006], [0, uprightHeight / 2, POST_DEPTH / 2 - 0.003])),
   box([0.006, uprightHeight, POST_DEPTH], [uprightWidth / 2 - 0.003, uprightHeight / 2, 0]),
   box([0.006, uprightHeight, POST_DEPTH], [-uprightWidth / 2 + 0.003, uprightHeight / 2, 0]),
   box([0.14, 0.008, 0.13], [0, 0.004, 0]),
@@ -45,20 +54,13 @@ const bentGeometry = (() => {
   g.computeVertexNormals()
   return g
 })()
-const slotsGeometry = merge(
-  Array.from({ length: Math.floor(uprightHeight / 0.1) - 1 }, (_, i) =>
-    [-0.025, 0.025].map((x) => box([0.012, 0.04, 0.002], [x, 0.1 + i * 0.1, POST_DEPTH / 2 + 0.0005])),
-  ).flat(),
-)
-const slotMaterial = new MeshStandardMaterial({ color: '#0c1522', roughness: 1 })
-
 const beamGeometry = merge([
   box([bayWidth, beamHeight, beamDepth], [0, 0, 0]),
   // Hooked end plates
   ...[1, -1].map((e) => box([0.008, 0.2, 0.06], [e * (bayWidth / 2 - 0.004), -0.035, 0])),
 ])
 const braceGeometry = merge(
-  Array.from({ length: 6 }, (_, i) => {
+  Array.from({ length: Math.floor((uprightHeight - 0.6) / 0.6) }, (_, i) => {
     const run = 2 * POST_Z - POST_DEPTH
     const rise = 0.6
     return box([0.03, 0.03, Math.hypot(run, rise)], [0, 0.45 + i * rise, 0], [Math.atan2(rise, run) * (i % 2 ? 1 : -1), 0, 0])
@@ -69,8 +71,8 @@ const guardGeometry = merge([
   ...[1, -1].map((s) => cylinder(0.05, 0.46, [0, 0.23, s * (depth / 2 + 0.08)])),
 ])
 
-const FRAMES = RACKS.reduce((n, r) => n + r.bays + 1, 0)
-const BEAMS = RACKS.reduce((n, r) => n + r.bays * (RACK.levels.length - 1) * 2, 0)
+/** Posts that can be shown bent at once */
+const MAX_BENT = 64
 /** Pallets this close to a falling rack must wake up and notice. */
 const WAKE_RADIUS = 6
 
@@ -83,18 +85,98 @@ const POST_LOCAL = [
 const pose = new Matrix4()
 const local = new Matrix4()
 
+/** One mesh per rack and per kind of part, so that the racks out of sight are skipped. */
+class RackDrawing {
+  private readonly rows = RACKS.map((rack) => {
+    const make = (geometry: BufferGeometry, material: Material, count: number) => {
+      const mesh = new InstancedMesh(geometry, material, count)
+      mesh.castShadow = mesh.receiveShadow = true
+      return mesh
+    }
+    return {
+      rack,
+      posts: make(postGeometry, punchedBlue, (rack.bays + 1) * 2),
+      braces: make(braceGeometry, galvanised, rack.bays + 1),
+      beams: make(beamGeometry, orange, rack.bays * (RACK.levels.length - 1) * 2),
+    }
+  })
+  private readonly dented = new InstancedMesh(bentGeometry, blue, MAX_BENT)
+  private readonly system: RackSystem
+  private readonly group: Group
+
+  constructor(system: RackSystem, group: Group) {
+    this.system = system
+    this.group = group
+    this.dented.frustumCulled = false
+    this.dented.castShadow = true
+    group.add(this.dented, ...this.rows.flatMap(({ posts, braces, beams }) => [posts, braces, beams]))
+    for (const frame of system.frames) this.drawFrame(frame)
+    for (const beam of system.beams) this.drawBeam(beam)
+    for (const { posts, braces, beams } of this.rows) for (const mesh of [posts, braces, beams]) mesh.computeBoundingSphere()
+  }
+
+  private row(part: RackFrame | RackBeam) {
+    return this.rows[RACKS.indexOf(part.rack)]
+  }
+
+  private drawFrame(frame: RackFrame) {
+    const { posts, braces } = this.row(frame)
+    braces.setMatrixAt(frame.index, bodyPose(frame.body, pose))
+    POST_LOCAL.forEach((offset, side) =>
+      posts.setMatrixAt(frame.index * 2 + side, frame.bent[side] ? HIDDEN : local.multiplyMatrices(pose, offset)),
+    )
+    posts.instanceMatrix.needsUpdate = braces.instanceMatrix.needsUpdate = true
+  }
+
+  private drawBeam(beam: RackBeam) {
+    const { beams } = this.row(beam)
+    beams.setMatrixAt(beam.slot, bodyPose(beam.body, pose))
+    beams.instanceMatrix.needsUpdate = true
+  }
+
+  /** Only what has been damaged is drawn again. */
+  update() {
+    let bent = 0
+    for (const part of this.system.damaged) {
+      if ('slot' in part) {
+        this.drawBeam(part)
+        continue
+      }
+      this.drawFrame(part)
+      part.bent.forEach((is, side) => {
+        if (is && bent < MAX_BENT) this.dented.setMatrixAt(bent++, local.multiplyMatrices(bodyPose(part.body, pose), POST_LOCAL[side]))
+      })
+    }
+    this.dented.count = bent
+    this.dented.instanceMatrix.needsUpdate = true
+  }
+
+  dispose() {
+    for (const mesh of [this.dented, ...this.rows.flatMap(({ posts, braces, beams }) => [posts, braces, beams])]) {
+      this.group.remove(mesh)
+      mesh.dispose()
+    }
+  }
+}
+
+const GUARDS = RACKS.flatMap((rack) =>
+  [1, -1].map((side) => {
+    const [x, z] = toWorld(rack, side * ((rack.bays * BAY_PITCH) / 2 + 0.14), 0)
+    return { x, z, turn: (rack.quarterTurns * Math.PI) / 2 }
+  }),
+)
+
 /** Pallet racking and its end guards. */
 export function Racks({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   const { rapier, world } = useRapier()
   const system = useRef<RackSystem | null>(null)
-  const posts = useRef<InstancedMesh>(null)
-  const slots = useRef<InstancedMesh>(null)
-  const bent = useRef<InstancedMesh>(null)
-  const braces = useRef<InstancedMesh>(null)
-  const beams = useRef<InstancedMesh>(null)
+  const drawing = useRef<RackDrawing | null>(null)
+  const parts = useRef<Group>(null)
+  const guards = useRef<InstancedMesh>(null)
 
   useEffect(() => {
     const racks = new RackSystem(rapier, world)
+    if (parts.current) drawing.current = new RackDrawing(racks, parts.current)
     racks.onEvent = (event, impulse) => {
       playKnock('steel', Math.min(1, impulse / 6000))
       useGameStore.getState().reportRackHit(event)
@@ -109,9 +191,16 @@ export function Racks({ rigRef }: { rigRef: RefObject<TruckRig> }) {
     system.current = racks
     return () => {
       system.current = null
+      drawing.current?.dispose()
+      drawing.current = null
       racks.dispose()
     }
   }, [rapier, world, rigRef])
+
+  useEffect(() => {
+    GUARDS.forEach(({ x, z, turn }, i) => guards.current?.setMatrixAt(i, local.makeRotationY(turn).setPosition(x, 0, z)))
+    if (guards.current) guards.current.instanceMatrix.needsUpdate = true
+  }, [])
 
   useAfterPhysicsStep((w) => {
     const body = rigRef.current.vehicle?.body
@@ -119,47 +208,25 @@ export function Racks({ rigRef }: { rigRef: RefObject<TruckRig> }) {
   })
 
   useFrame(() => {
-    const racks = system.current
-    const [post, slot, dented, brace, beam] = [posts, slots, bent, braces, beams].map((m) => m.current)
-    if (!racks || !post || !slot || !dented || !brace || !beam) return
-    racks.frames.forEach((frame, f) => {
-      brace.setMatrixAt(f, bodyPose(frame.body, pose))
-      POST_LOCAL.forEach((offset, side) => {
-        const i = f * 2 + side
-        local.multiplyMatrices(pose, offset)
-        post.setMatrixAt(i, frame.bent[side] ? HIDDEN : local)
-        slot.setMatrixAt(i, frame.bent[side] ? HIDDEN : local)
-        dented.setMatrixAt(i, frame.bent[side] ? local : HIDDEN)
-      })
-    })
-    racks.beams.forEach(({ body }, i) => beam.setMatrixAt(i, bodyPose(body, pose)))
-    for (const mesh of [post, slot, dented, brace, beam]) mesh.instanceMatrix.needsUpdate = true
+    if (system.current?.damaged.size) drawing.current?.update()
   })
 
   const target = slotPose(TARGET_SLOT.rack, TARGET_SLOT.bay, TARGET_SLOT.level, TARGET_SLOT.place)
   return (
     <>
-      {RACKS.map((rack) => (
-        <RigidBody
-          key={rack.id}
-          type="fixed"
-          colliders={false}
-          position={[rack.position[0], 0, rack.position[1]]}
-          rotation={[0, (rack.quarterTurns * Math.PI) / 2, 0]}
-        >
-          {[1, -1].map((s) => (
-            <group key={s} position={[s * ((rack.bays * BAY_PITCH) / 2 + 0.14), 0, 0]}>
-              <CuboidCollider args={[0.03, 0.2, depth / 2 + 0.1]} position={[0, 0.2, 0]} collisionGroups={GROUPS.structure} />
-              <mesh geometry={guardGeometry} material={yellow} castShadow receiveShadow />
-            </group>
-          ))}
-        </RigidBody>
-      ))}
-      <instancedMesh ref={posts} args={[postGeometry, blue, FRAMES * 2]} frustumCulled={false} castShadow receiveShadow />
-      <instancedMesh ref={slots} args={[slotsGeometry, slotMaterial, FRAMES * 2]} frustumCulled={false} />
-      <instancedMesh ref={bent} args={[bentGeometry, blue, FRAMES * 2]} frustumCulled={false} castShadow receiveShadow />
-      <instancedMesh ref={braces} args={[braceGeometry, galvanised, FRAMES]} frustumCulled={false} castShadow />
-      <instancedMesh ref={beams} args={[beamGeometry, orange, BEAMS]} frustumCulled={false} castShadow receiveShadow />
+      <RigidBody type="fixed" colliders={false}>
+        {GUARDS.map(({ x, z, turn }) => (
+          <CuboidCollider
+            key={`${x},${z}`}
+            args={[0.03, 0.2, depth / 2 + 0.1]}
+            position={[x, 0.2, z]}
+            rotation={[0, turn, 0]}
+            collisionGroups={GROUPS.structure}
+          />
+        ))}
+      </RigidBody>
+      <group ref={parts} />
+      <instancedMesh ref={guards} args={[guardGeometry, yellow, GUARDS.length]} frustumCulled={false} castShadow receiveShadow />
       {/* Place to fill: a green label on the front beam */}
       <mesh material={green} position={[target.position[0], target.position[1] - beamHeight / 2, target.position[2] - depth / 2 - 0.004]}>
         <boxGeometry args={[0.8, 0.08, 0.006]} />

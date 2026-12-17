@@ -49,8 +49,19 @@ interface Timber extends Watched {
   pieces: readonly WoodPiece[]
 }
 
+/** Where a pallet is while nothing is near enough to touch it. */
+export interface StoredPallet {
+  config: PalletConfig
+  index: number
+  position: V3
+  rotation: { x: number; y: number; z: number; w: number }
+  /** Its bodies, once the truck comes close */
+  unit: PalletUnit | null
+}
+
 export interface PalletUnit extends Watched {
   config: PalletConfig
+  stored: StoredPallet
   /** Present while the film holds the goods on the pallet */
   goods: RapierCollider | null
   cartons: Carton[]
@@ -73,13 +84,29 @@ const boxCorners = ([x, y, z]: V3, [cx, cy, cz]: V3 = [0, 0, 0]): V3[] =>
 
 const motionOf = (body: RapierRigidBody): Motion => ({ linear: { ...body.linvel() }, angular: { ...body.angvel() } })
 
+/** m around the truck within which pallets are real bodies: well beyond the forks and a falling load. */
+const LIVE_RADIUS = 7
+/** m further before an untouched pallet goes back to being just a pose */
+const LIVE_MARGIN = 2
+/** Bodies created per step, so that driving into an aisle never costs a frame */
+const SPAWNS_PER_STEP = 10
+/** Side of the squares in which the stored pallets are looked up, m */
+const CELL = 4
+const cellKey = (x: number, z: number) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`
+
 /**
  * Every pallet, carton and timber. Intact units are a single body; film, wood and cartons give way
  * when a knock is hard enough, and the pieces then live their own life.
+ *
+ * The warehouse holds thousands of pallets: only those near the truck have bodies, asleep until touched.
+ * Further away they are poses, and turn real again exactly where they were left.
  */
 export class LoadSystem {
-  readonly units: PalletUnit[]
-  readonly cartons: Carton[]
+  readonly stored: StoredPallet[]
+  /** Pallets that are real at the moment */
+  readonly units: PalletUnit[] = []
+  /** Pallet about to become real, or to go back to being a pose */
+  onLive: (unit: PalletUnit, live: boolean) => void = () => {}
   /** Broken wood. Index order is stable, so instances can be drawn from it. */
   readonly timbers: Timber[] = []
   onEvent: (event: LoadEvent, unit: PalletUnit) => void = () => {}
@@ -88,19 +115,69 @@ export class LoadSystem {
   private readonly rapier: Rapier
   private readonly world: World
   private readonly random: () => number
+  private readonly cells = new Map<string, Set<StoredPallet>>()
 
   constructor(rapier: Rapier, world: World, configs: readonly PalletConfig[], random: () => number = Math.random) {
     this.rapier = rapier
     this.world = world
     this.random = random
-    this.units = configs.map((config) => this.createUnit(config))
-    this.cartons = this.units.flatMap((u) => u.cartons)
+    this.stored = configs.map(({ position, rotationY }, index) => ({
+      config: configs[index],
+      index,
+      position: [position[0], position[1] + 0.001, position[2]],
+      rotation: { x: 0, y: Math.sin(rotationY / 2), z: 0, w: Math.cos(rotationY / 2) },
+      unit: null,
+    }))
+    for (const pallet of this.stored) this.file(pallet)
+  }
+
+  private file(pallet: StoredPallet) {
+    const key = cellKey(pallet.position[0], pallet.position[2])
+    const cell = this.cells.get(key)
+    if (cell) cell.add(pallet)
+    else this.cells.set(key, new Set([pallet]))
+  }
+
+  /** Call before each step: makes the pallets around (x, z) real, and lets go of the ones left behind. */
+  stream(x: number, z: number, limit = SPAWNS_PER_STEP) {
+    const found: { pallet: StoredPallet; distance: number }[] = []
+    const reach = Math.ceil(LIVE_RADIUS / CELL)
+    for (let i = -reach; i <= reach; i++)
+      for (let k = -reach; k <= reach; k++)
+        for (const pallet of this.cells.get(cellKey(x + i * CELL, z + k * CELL)) ?? []) {
+          if (pallet.unit) continue
+          const distance = Math.hypot(pallet.position[0] - x, pallet.position[2] - z)
+          if (distance < LIVE_RADIUS) found.push({ pallet, distance })
+        }
+    if (found.length > limit) found.sort((a, b) => a.distance - b.distance)
+    for (const { pallet } of found.slice(0, limit)) {
+      const unit = this.createUnit(pallet)
+      pallet.unit = unit
+      this.units.push(unit)
+      this.onLive(unit, true)
+    }
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      const unit = this.units[i]
+      const { body, stored } = unit
+      const at = body.translation()
+      if (Math.hypot(at.x - x, at.z - z) < LIVE_RADIUS + LIVE_MARGIN) continue
+      // What is broken or still moving stays real wherever it is.
+      if (!unit.sound || (!unit.goods && unit.cartons.length > 0) || !body.isSleeping()) continue
+      this.cells.get(cellKey(stored.position[0], stored.position[2]))?.delete(stored)
+      stored.position = [at.x, at.y, at.z]
+      stored.rotation = { ...body.rotation() }
+      stored.unit = null
+      this.file(stored)
+      this.onLive(unit, false)
+      this.units.splice(i, 1)
+      this.remove(body)
+    }
   }
 
   dispose() {
     for (const { body } of this.units) this.remove(body)
     for (const { body } of this.timbers) this.remove(body)
-    for (const { loose } of this.cartons) if (loose) this.remove(loose.body)
+    for (const { cartons } of this.units) for (const { loose } of cartons) if (loose) this.remove(loose.body)
   }
 
   private remove(body: RapierRigidBody) {
@@ -132,22 +209,25 @@ export class LoadSystem {
     this.world.createCollider(slab.setMass(mass), body)
   }
 
-  private createUnit(config: PalletConfig): PalletUnit {
-    const { position, rotationY, goods } = config
+  private createUnit(stored: StoredPallet): PalletUnit {
+    const { config, position, rotation } = stored
+    const { goods } = config
     const body = this.world.createRigidBody(
       this.rapier.RigidBodyDesc.dynamic()
-        .setTranslation(position[0], position[1] + 0.001, position[2])
-        .setRotation({ x: 0, y: Math.sin(rotationY / 2), z: 0, w: Math.cos(rotationY / 2) })
+        .setTranslation(...position)
+        .setRotation(rotation)
         .setSleeping(true),
     )
     this.addWood(body, WOOD_PIECES, true)
     const height = goodsHeight(config)
     const block = this.box([PALLET.width - 0.01, height, PALLET.length - 0.01], [0, PALLET.height + height / 2, 0], 0, CARTON_FRICTION)
     const total = PALLET.height + height
+    const filled = goods.layers > 0
     const unit: PalletUnit = {
       ...this.watch(body, boxCorners([PALLET.width, total, PALLET.length], [0, total / 2, 0])),
       config,
-      goods: this.world.createCollider(block.setMass(goods.mass), body),
+      stored,
+      goods: filled ? this.world.createCollider(block.setMass(goods.mass), body) : null,
       cartons: [],
       sound: true,
     }
@@ -231,6 +311,13 @@ export class LoadSystem {
     return { speed, at: watched.corners[index] }
   }
 
+  private *looseCartons() {
+    for (const { goods, cartons } of this.units) {
+      if (goods) continue
+      for (const carton of cartons) if (carton.loose) yield carton as Carton & { loose: Watched }
+    }
+  }
+
   /** Call right after each physics step. `margin` multiplies what everything withstands. */
   step(dt: number, margin = 1) {
     for (const unit of this.units) {
@@ -241,8 +328,7 @@ export class LoadSystem {
       if (hit.speed > BREAKING_SPEED.film * margin) this.releaseGoods(unit)
       if (hit.speed > BREAKING_SPEED.wood * margin) this.breakWood(unit, hit.speed / margin, hit.at)
     }
-    for (const carton of this.cartons) {
-      if (!carton.loose) continue
+    for (const carton of this.looseCartons()) {
       const hit = this.knock(carton.loose, dt)
       if (!hit) continue
       if (hit.speed > 1) this.onKnock(hit.speed, carton.loose.body.mass(), 'carton')

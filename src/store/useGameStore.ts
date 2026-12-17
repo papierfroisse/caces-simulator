@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Answer, DefectId } from '../game/exercises/inspection'
 import type { Engagement } from '../game/vehicle/engagement'
+import type { StartPlace } from '../game/world/layout'
 import type { RackEvent } from '../game/world/RackSystem'
 
 export interface Settings {
@@ -61,6 +62,8 @@ interface GameState {
   tipped: boolean
   /** Changes to rebuild the whole scene from scratch */
   run: number
+  /** Where the truck starts */
+  place: StartPlace
 
   publish: (telemetry: Telemetry) => void
   updateSettings: (patch: Partial<Settings>) => void
@@ -74,7 +77,7 @@ interface GameState {
   goToStep: (step: number) => void
   answer: (pointId: string, answer: Answer) => void
   finishInspection: () => void
-  startDriving: () => void
+  startDriving: (place?: StartPlace) => void
   setNotice: (notice: Notice | null) => void
   reportLoss: (palletId: string, notice: 'goods-lost' | 'pallet-broken') => void
   reportRackHit: (notice: RackEvent) => void
@@ -115,6 +118,7 @@ export const useGameStore = create<GameState>()((set) => ({
   answers: {},
   ...CLEAN,
   run: 0,
+  place: 'warehouse',
 
   publish: (telemetry) => set({ telemetry }),
   updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
@@ -131,7 +135,11 @@ export const useGameStore = create<GameState>()((set) => ({
   answer: (pointId, answer) => set((s) => ({ answers: { ...s.answers, [pointId]: answer } })),
   finishInspection: () => set({ phase: 'report' }),
   // A truck with a defect is never driven: the driver gets a sound one.
-  startDriving: () => set({ phase: 'driving', defects: [], ...PARKED }),
+  startDriving: (place) =>
+    set((s) => {
+      const moved = place !== undefined && place !== s.place
+      return { phase: 'driving', defects: [], ...PARKED, ...(moved && { ...CLEAN, place, run: s.run + 1 }) }
+    }),
   setNotice: (notice) => set({ notice }),
   reportLoss: (id, notice) =>
     set((s) => ({ notice: s.notice === 'rack-collapsed' ? s.notice : notice, lostLoads: s.lostLoads.includes(id) ? s.lostLoads : [...s.lostLoads, id] })),

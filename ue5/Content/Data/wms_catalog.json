@@ -1,0 +1,14 @@
+[
+  { "Name": "AERO-410", "sku": "AERO-410", "label": "Visserie titane M8", "sector": "Aéronautique", "barcode": "3760120410018", "cartonWeightKg": 24, "fragile": false, "abcClass": "A", "rotationRule": "FIFO" },
+  { "Name": "AUTO-204", "sku": "AUTO-204", "label": "Roulements essieu avant", "sector": "Automobile", "barcode": "3760120204021", "cartonWeightKg": 22, "fragile": false, "abcClass": "A", "rotationRule": "FIFO" },
+  { "Name": "AUTO-518", "sku": "AUTO-518", "label": "Capteurs ABS boîtier x24", "sector": "Automobile", "barcode": "3760120518034", "cartonWeightKg": 11, "fragile": true, "abcClass": "B", "rotationRule": "FIFO" },
+  { "Name": "AGRO-112", "sku": "AGRO-112", "label": "Conserves légumes bio", "sector": "Agroalimentaire", "barcode": "3760120112047", "cartonWeightKg": 16, "fragile": false, "abcClass": "A", "rotationRule": "FEFO" },
+  { "Name": "AGRO-309", "sku": "AGRO-309", "label": "Huile végétale bidons 5L", "sector": "Agroalimentaire", "barcode": "3760120309052", "cartonWeightKg": 20, "fragile": false, "abcClass": "A", "rotationRule": "FEFO" },
+  { "Name": "MED-801", "sku": "MED-801", "label": "Compresses stériles lot 50", "sector": "Médical", "barcode": "3760120801069", "cartonWeightKg": 8, "fragile": true, "abcClass": "B", "rotationRule": "FEFO" },
+  { "Name": "MED-845", "sku": "MED-845", "label": "Flacons analyse scellés", "sector": "Médical", "barcode": "3760120845076", "cartonWeightKg": 9, "fragile": true, "abcClass": "B", "rotationRule": "FEFO" },
+  { "Name": "COSM-610", "sku": "COSM-610", "label": "Flacons verre 100 ml", "sector": "Cosmétique", "barcode": "3760120610083", "cartonWeightKg": 12, "fragile": true, "abcClass": "B", "rotationRule": "FEFO" },
+  { "Name": "META-902", "sku": "META-902", "label": "Brides acier galvanisé", "sector": "Métallurgie", "barcode": "3760120902090", "cartonWeightKg": 28, "fragile": false, "abcClass": "C", "rotationRule": "FIFO" },
+  { "Name": "ENER-715", "sku": "ENER-715", "label": "Connecteurs haute tension", "sector": "Énergie", "barcode": "3760120715101", "cartonWeightKg": 15, "fragile": true, "abcClass": "C", "rotationRule": "FIFO" },
+  { "Name": "PACK-050", "sku": "PACK-050", "label": "Cartons double cannelure", "sector": "Co-packing", "barcode": "3760120050115", "cartonWeightKg": 7, "fragile": false, "abcClass": "A", "rotationRule": "FIFO" },
+  { "Name": "IND-330", "sku": "IND-330", "label": "Filtres hydrauliques 10 µm", "sector": "Industrie", "barcode": "3760120330122", "cartonWeightKg": 14, "fragile": false, "abcClass": "B", "rotationRule": "FIFO" }
+]

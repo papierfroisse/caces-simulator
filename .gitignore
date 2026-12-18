@@ -41,3 +41,11 @@ Thumbs.db
 
 # Photos d’un vrai entrepôt : gardées sur le PC seulement
 /docs/reference/*.jpg
+
+# Unreal Engine 5 caches et binaires lourds
+ue5/Binaries/
+ue5/DerivedDataCache/
+ue5/Intermediate/
+ue5/Saved/
+ue5/.vs/
+ue5/*.sln

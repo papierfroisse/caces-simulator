@@ -1,5 +1,6 @@
 {
   "mcpServers": {
-    "context7": { "command": "npx", "args": ["-y", "@upstash/context7-mcp"] }
+    "context7": { "command": "npx", "args": ["-y", "@upstash/context7-mcp"] },
+    "unreal": { "command": "npx", "args": ["-y", "@runreal/unreal-mcp"] }
   }
 }

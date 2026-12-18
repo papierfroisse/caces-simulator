@@ -49,3 +49,12 @@ ue5/Intermediate/
 ue5/Saved/
 ue5/.vs/
 ue5/*.sln
+ue5/Assets/Raw/
+ue5/Assets/Vehicles/Textures/
+*.fbm/
+ue5/RawTextures/
+ue5/Content/Maps/
+ue5/Content/Materials/
+ue5/Content/Textures/
+ue5/Content/Meshes/
+ue5/Content/Vehicles/

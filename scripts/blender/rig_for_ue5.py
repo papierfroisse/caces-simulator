@@ -84,11 +84,78 @@ def import_mesh(path):
         raise ValueError(f"Unsupported input format: {ext}")
 
 
-def normalize_meshes(target_len, rot_z_deg):
+def classify_mesh_bone(name: str, center_after_rot: Vector) -> str:
+    n = name.lower()
+    if "front_w" in n or "wheel_f" in n:
+        return "Wheel_FL" if center_after_rot.y < 0 else "Wheel_FR"
+    if "rear_w" in n or "wheel_r" in n:
+        return "Wheel_RL" if center_after_rot.y < 0 else "Wheel_RR"
+    if "carriage" in n or "fork" in n or "shank" in n or "back_b" in n or "backrest" in n:
+        return "Carriage"
+    if "mast_i" in n or "rod_" in n:
+        return "Mast_Stage2"
+    if "mast_o" in n or "cyl_" in n:
+        return "Mast_Stage1"
+    return "Root"
+
+
+def normalize_and_skin_meshes(target_len, rot_z_deg):
     meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
     if not meshes:
         raise RuntimeError("No meshes found in imported file")
 
+    from mathutils import Matrix
+
+    rot_mat = Matrix.Rotation(math.radians(rot_z_deg), 4, "Z")
+
+    # Snapshot every mesh's world matrix BEFORE modifying any parent or transform!
+    mw_map = {m: rot_mat @ m.matrix_world.copy() for m in meshes}
+
+    # Make every mesh data-block unique so shared glTF instances are never double-transformed
+    for m in meshes:
+        m.data = m.data.copy()
+
+    # Compute exact combined world-space bounds after rot_z
+    all_pts = []
+    for m in meshes:
+        mw = mw_map[m]
+        for v in m.data.vertices:
+            all_pts.append(mw @ v.co)
+    min_v = Vector((min(c.x for c in all_pts), min(c.y for c in all_pts), min(c.z for c in all_pts)))
+    max_v = Vector((max(c.x for c in all_pts), max(c.y for c in all_pts), max(c.z for c in all_pts)))
+    size = max_v - min_v
+    horiz = max(size.x, size.y, 0.001)
+    scale = target_len / horiz
+
+    # Bake rotation, centering, and scale directly into vertices, then clear transforms/parents
+    center_xy = Vector(((min_v.x + max_v.x) * 0.5, (min_v.y + max_v.y) * 0.5, min_v.z))
+    detected_bones = {}
+    bone_pts = {}
+
+    for m in meshes:
+        mw = mw_map[m]
+        v_sum = Vector((0.0, 0.0, 0.0))
+        for v in m.data.vertices:
+            p = ((mw @ v.co) - center_xy) * scale
+            v.co = p
+            v_sum += p
+        m.parent = None
+        m.matrix_parent_inverse = Matrix.Identity(4)
+        m.matrix_basis = Matrix.Identity(4)
+        m.data.update()
+
+        c_mid = v_sum / max(len(m.data.vertices), 1)
+        bname = classify_mesh_bone(m.name, c_mid)
+        vg = m.vertex_groups.new(name=bname)
+        vg.add(range(len(m.data.vertices)), 1.0, "REPLACE")
+        bone_pts.setdefault(bname, []).append(c_mid)
+
+    for bname, pts in bone_pts.items():
+        if bname.startswith("Wheel_"):
+            avg = sum(pts, Vector((0, 0, 0))) / len(pts)
+            detected_bones[bname] = (avg.x, avg.y, avg.z)
+
+    # Join all skinned sub-meshes into a single clean VehicleMesh
     bpy.ops.object.select_all(action="DESELECT")
     for m in meshes:
         m.select_set(True)
@@ -96,41 +163,22 @@ def normalize_meshes(target_len, rot_z_deg):
     bpy.ops.object.join()
     body = bpy.context.active_object
     body.name = "VehicleMesh"
-
-    if rot_z_deg != 0.0:
-        body.rotation_euler.z += math.radians(rot_z_deg)
-        bpy.ops.object.transform_apply(rotation=True)
-
-    # Compute world-space bounds
-    corners = [body.matrix_world @ Vector(b) for b in body.bound_box]
-    min_v = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
-    max_v = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
-    size = max_v - min_v
-    horiz = max(size.x, size.y, 0.001)
-    scale = target_len / horiz
-    body.scale = (scale, scale, scale)
-    bpy.ops.object.transform_apply(scale=True)
-
-    # Recompute bounds after scaling and ground to Z = 0, centered on X/Y
-    corners = [body.matrix_world @ Vector(b) for b in body.bound_box]
-    min_v = Vector((min(c.x for c in corners), min(c.y for c in corners), min(c.z for c in corners)))
-    max_v = Vector((max(c.x for c in corners), max(c.y for c in corners), max(c.z for c in corners)))
-    center = (min_v + max_v) * 0.5
-    body.location = (-center.x, -center.y, -min_v.z)
-    bpy.ops.object.transform_apply(location=True)
-    return body
+    for poly in body.data.polygons:
+        poly.use_smooth = True
+    return body, detected_bones
 
 
-def build_armature(cat, name):
+def build_armature(cat, name, detected_bones=None):
     arm_data = bpy.data.armatures.new(f"{name}_Skeleton")
-    arm_obj = bpy.data.objects.new(f"{name}_Armature", arm_data)
+    # Naming the Blender armature object "Armature" lets UE5 strip it cleanly so "Root" is the true root bone
+    arm_obj = bpy.data.objects.new("Armature", arm_data)
     bpy.context.collection.objects.link(arm_obj)
     bpy.context.view_layer.objects.active = arm_obj
     bpy.ops.object.mode_set(mode="EDIT")
 
     root = arm_data.edit_bones.new("Root")
     root.head = (0, 0, 0)
-    root.tail = (0.3, 0, 0)
+    root.tail = (0, 0, 0.3)
 
     bones = {"Root": root}
     parent_map = {
@@ -140,10 +188,14 @@ def build_armature(cat, name):
         "Forks": "Carriage",
     }
 
-    for bname, pos in BONE_LAYOUTS[cat].items():
+    layout = dict(BONE_LAYOUTS[cat])
+    if detected_bones:
+        layout.update(detected_bones)
+
+    for bname, pos in layout.items():
         b = arm_data.edit_bones.new(bname)
         b.head = pos
-        b.tail = (pos[0] + 0.25, pos[1], pos[2])
+        b.tail = (pos[0], pos[1], pos[2] + 0.25)
         parent_name = parent_map.get(bname, "Root")
         b.parent = bones.get(parent_name, root)
         bones[bname] = b
@@ -156,31 +208,47 @@ def main():
     args = parse_args()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     import_mesh(args.input)
-    body = normalize_meshes(VDI_LENGTHS[args.cat], args.rot_z)
-    arm = build_armature(args.cat, args.name)
+    body, detected_bones = normalize_and_skin_meshes(VDI_LENGTHS[args.cat], args.rot_z)
+    arm = build_armature(args.cat, args.name, detected_bones)
 
-    # Bind mesh to Root bone by default (artist can refine vertex weights for Mast/Forks in Blender)
-    vg = body.vertex_groups.new(name="Root")
-    vg.add(range(len(body.data.vertices)), 1.0, "REPLACE")
     body.parent = arm
     mod = body.modifiers.new(name="Armature", type="ARMATURE")
     mod.object = arm
 
     root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     ue5_out = os.path.join(root_dir, "ue5", "Assets", "Vehicles", f"{args.name}_UE5.fbx")
-    os.makedirs(os.path.dirname(ue5_out), exist_ok=True)
+    tex_out_dir = os.path.join(root_dir, "ue5", "Assets", "Vehicles", "Textures", args.name)
+    os.makedirs(tex_out_dir, exist_ok=True)
+
+    # Save any packed PBR textures from GLB to PNG files so UE 5.9 can bind Albedo/Roughness/Metallic cleanly
+    saved_tex = []
+    for img in bpy.data.images:
+        if img.size[0] > 0:
+            safe = "".join(c if c.isalnum() or c in "_-" else "_" for c in img.name)
+            if not safe.lower().endswith(".png"):
+                safe += ".png"
+            out_p = os.path.join(tex_out_dir, safe)
+            img.filepath_raw = out_p
+            img.file_format = "PNG"
+            img.save()
+            saved_tex.append(out_p)
+    print(f"Extracted {len(saved_tex)} PBR texture(s): {saved_tex}")
 
     bpy.ops.export_scene.fbx(
         filepath=ue5_out,
         use_selection=False,
         apply_scale_options="FBX_SCALE_ALL",
-        axis_forward="X",
+        axis_forward="-Y",
         axis_up="Z",
+        primary_bone_axis="Y",
+        secondary_bone_axis="X",
         add_leaf_bones=False,
         bake_anim=False,
         mesh_smooth_type="FACE",
+        path_mode="COPY",
+        embed_textures=True,
     )
-    print(f"Exported UE5 Skeletal Mesh FBX: {ue5_out}")
+    print(f"Exported UE5 Skeletal Mesh FBX: {ue5_out} | Detected wheel bones: {detected_bones}")
 
 
 if __name__ == "__main__":
